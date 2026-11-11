@@ -337,3 +337,4 @@ def test_api_vqc_predict(client):
     data = res.json()
     assert len(data["predictions"]) == 2
     assert len(data["probabilities"]) == 2
+

@@ -174,3 +174,4 @@ class ParameterizedAnsatz:
             )
         param_dict = {self._param_vector[i]: float(arr[i]) for i in range(self._num_params)}
         return self._circuit.assign_parameters(param_dict)
+

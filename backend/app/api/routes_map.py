@@ -222,17 +222,22 @@ async def get_map_config() -> Dict[str, Any]:
         },
         "styles": [
             {
-                "id": "carto-positron",
-                "name": "Positron Light (Carto / OpenStreetMap)",
-                "description": "High-legibility porcelain light basemap, optimized for urban analytics and 3D building extrusions.",
-                "attribution": "© OpenStreetMap contributors, © CARTO",
-                "url": "https://basemaps.cartocdn.com/gl/positron-gl-style/style.json",
-                "raster_tiles": [
-                    "https://a.basemaps.cartocdn.com/light_all/{z}/{x}/{y}.png",
-                    "https://b.basemaps.cartocdn.com/light_all/{z}/{x}/{y}.png",
-                    "https://c.basemaps.cartocdn.com/light_all/{z}/{x}/{y}.png",
-                ],
+                "id": "openfreemap-liberty",
+                "name": "OpenFreeMap Liberty (Free Vector Basemap)",
+                "description": "High-performance vector style with rich topography, highway corridors and building styling. Zero API key required.",
+                "attribution": "OpenFreeMap | © OpenMapTiles | © OpenStreetMap contributors",
+                "url": "https://tiles.openfreemap.org/styles/liberty",
+                "type": "vector",
                 "is_default": True,
+            },
+            {
+                "id": "openfreemap-positron",
+                "name": "OpenFreeMap Positron (Free Vector Basemap)",
+                "description": "Clean porcelain light vector basemap, optimized for urban analytics and 3D massing.",
+                "attribution": "OpenFreeMap | © OpenMapTiles | © OpenStreetMap contributors",
+                "url": "https://tiles.openfreemap.org/styles/positron",
+                "type": "vector",
+                "is_default": False,
             },
             {
                 "id": "osm-standard",
@@ -240,10 +245,11 @@ async def get_map_config() -> Dict[str, Any]:
                 "description": "Direct OpenStreetMap raster tile style with full community annotations.",
                 "attribution": "© OpenStreetMap contributors (ODbL 1.0)",
                 "raster_tiles": ["https://tile.openstreetmap.org/{z}/{x}/{y}.png"],
+                "type": "raster",
                 "is_default": False,
             },
         ],
-        "statutory_attribution": "© OpenStreetMap contributors | PMRDA Regional DP 2021-2041 | PMC GIS | PCMC GIS",
+        "statutory_attribution": "OpenFreeMap | © OpenStreetMap contributors | PMRDA Regional DP 2021-2041 | PMC GIS | PCMC GIS",
     }
 
 

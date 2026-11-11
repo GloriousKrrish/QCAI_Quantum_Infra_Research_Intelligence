@@ -36,6 +36,14 @@ class AnnealingSolution:
     solver_name: str = "Simulated Annealing"
     extra_metadata: Dict[str, Any] = field(default_factory=dict)
 
+    @property
+    def best_bitstring(self) -> str:
+        return self.optimal_bitstring
+
+    @property
+    def best_energy(self) -> float:
+        return self.minimum_energy
+
 
 class SimulatedAnnealingSolver:
     """
@@ -49,12 +57,15 @@ class SimulatedAnnealingSolver:
         cooling_rate: float = 0.99,
         steps_per_temp: int = 10,
         seed: Optional[int] = 42,
+        n_reads: Optional[int] = None,
+        **kwargs: Any,
     ):
         self.initial_temp = initial_temp
         self.final_temp = final_temp
         self.cooling_rate = cooling_rate
         self.steps_per_temp = steps_per_temp
         self.seed = seed
+        self.n_reads = n_reads
 
     def solve(self, qubo: QUBOModel) -> AnnealingSolution:
         start_time = time.perf_counter()

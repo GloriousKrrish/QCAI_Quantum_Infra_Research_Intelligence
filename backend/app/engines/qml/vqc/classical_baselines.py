@@ -10,7 +10,8 @@ Provides standard Scikit-learn baselines for rigorous, fair comparison against V
   6. Multi-Layer Perceptron (MLP Neural Network)
 """
 
-from typing import Dict, Any, Tuple, Optional
+from __future__ import annotations
+from typing import Dict, Any, Tuple, Optional, List
 import time
 import numpy as np
 from sklearn.linear_model import LogisticRegression
@@ -44,29 +45,29 @@ class ClassicalBaselineRunner:
         seed: int = 42,
     ) -> Dict[str, Any]:
         """Trains one classical baseline and extracts evaluation metrics."""
-        m_name = model_name.lower().replace("-", "_")
+        m_name = model_name.lower().replace("-", "_").replace(" ", "_")
 
-        if m_name in ("logistic_regression", "lr"):
+        if "logistic" in m_name or m_name in ("lr", "logistic_regression"):
             clf = LogisticRegression(random_state=seed, max_iter=200)
             param_count = X_train.shape[1] + 1
-        elif m_name in ("linear_svm", "svm_linear"):
+        elif "linear_svm" in m_name or "svm_linear" in m_name:
             clf = SVC(kernel="linear", probability=True, random_state=seed)
             param_count = X_train.shape[1] + 1
-        elif m_name in ("rbf_svm", "svm_rbf", "svm"):
+        elif "rbf" in m_name or m_name in ("rbf_svm", "svm_rbf", "svm"):
             clf = SVC(kernel="rbf", probability=True, random_state=seed)
             param_count = len(X_train)  # Upper bound dual coefficients
-        elif m_name in ("decision_tree", "dt"):
+        elif "decision_tree" in m_name or m_name == "dt" or "tree" in m_name:
             clf = DecisionTreeClassifier(max_depth=4, random_state=seed)
             param_count = 15
-        elif m_name in ("random_forest", "rf"):
+        elif "random_forest" in m_name or m_name == "rf" or "forest" in m_name:
             clf = RandomForestClassifier(n_estimators=30, max_depth=4, random_state=seed)
             param_count = 30 * 15
-        elif m_name in ("mlp", "neural_network", "mlp_classifier"):
-            clf = MLPClassifier(hidden_layer_sizes=(16, 8), max_iter=250, random_state=seed)
+        elif "mlp" in m_name or "neural" in m_name or "perceptron" in m_name:
+            clf = MLPClassifier(hidden_layer_sizes=(16, 8), max_iter=300, random_state=seed)
             d = X_train.shape[1]
             param_count = (d * 16 + 16) + (16 * 8 + 8) + (8 * 1 + 1)
         else:
-            clf = LogisticRegression(random_state=seed)
+            clf = LogisticRegression(random_state=seed, max_iter=200)
             param_count = X_train.shape[1] + 1
 
         # Train with timing
@@ -133,3 +134,4 @@ class ClassicalBaselineRunner:
             res = cls.run_single_baseline(name, X_train, y_train, X_test, y_test, seed=seed)
             results.append(res)
         return results
+

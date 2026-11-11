@@ -25,6 +25,14 @@ class GreedySolution:
     solver_name: str = "Greedy Local Search"
     extra_metadata: Dict[str, Any] = field(default_factory=dict)
 
+    @property
+    def best_bitstring(self) -> str:
+        return self.optimal_bitstring
+
+    @property
+    def best_energy(self) -> float:
+        return self.objective_value
+
 
 class GreedySolver:
     """
@@ -34,6 +42,10 @@ class GreedySolver:
     def __init__(self, n_restarts: int = 10, seed: Optional[int] = 42):
         self.n_restarts = n_restarts
         self.seed = seed
+
+    def solve(self, qubo: QUBOModel) -> GreedySolution:
+        """Alias for solve_qubo to match standard Solver interface."""
+        return self.solve_qubo(qubo)
 
     def solve_qubo(self, qubo: QUBOModel) -> GreedySolution:
         start_time = time.perf_counter()

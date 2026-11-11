@@ -73,7 +73,7 @@ class RealEstatePortfolioBuilder:
             "variable_names": [f"{a.name} ({a.micro_market})" for a in self.assets],
         }
 
-    def to_qubo(self) -> QUBOModel:
+    def to_qubo(self, include_slack: bool = True) -> QUBOModel:
         """
         Constructs quadratic portfolio QUBO:
           Objective = - sum mu_i x_i + lambda * sum sigma_i^2 x_i
@@ -90,14 +90,15 @@ class RealEstatePortfolioBuilder:
         max_cost = max(costs)
         # Power of 2 slack decomposition up to B
         slack_coeffs = []
-        rem = B
-        step = 1.0
-        while step <= rem and len(slack_coeffs) < 6:
-            slack_coeffs.append(step)
-            rem -= step
-            step *= 2.0
-        if rem > 0.1 and len(slack_coeffs) < 6:
-            slack_coeffs.append(round(rem, 2))
+        if include_slack:
+            rem = B
+            step = 1.0
+            while step <= rem and len(slack_coeffs) < 6:
+                slack_coeffs.append(step)
+                rem -= step
+                step *= 2.0
+            if rem > 0.1 and len(slack_coeffs) < 6:
+                slack_coeffs.append(round(rem, 2))
 
         n_slack = len(slack_coeffs)
         total_vars = n_assets + n_slack

@@ -65,15 +65,16 @@ function InfraBar({
 function ParcelCard({
   parcel,
   isSelected,
+  isWinner = false,
   onSelect,
   onOpenModal,
 }: {
   parcel: LandParcel;
   isSelected: boolean;
+  isWinner?: boolean;
   onSelect: (p: LandParcel) => void;
   onOpenModal: (p: LandParcel) => void;
 }) {
-  const isWinner = MOCK_QUANTUM_RESULT.decoded_solution.selected_parcels.includes(parcel.name);
   const pricePerAcre = parcel.price_per_acre_crore ?? Number((parcel.price_crore / parcel.area_acres).toFixed(2));
 
   return (
@@ -179,6 +180,7 @@ export default function LandStudio() {
   const navigate = useNavigate();
   const [allParcels, setAllParcels] = useState<LandParcel[]>(MOCK_PARCELS);
   const [selectedParcel, setSelectedParcel] = useState<LandParcel | null>(MOCK_PARCELS[0]);
+  const [winningParcels, setWinningParcels] = useState<string[]>([]);
   const [modalParcel, setModalParcel] = useState<LandParcel | null>(null);
   const [isModalOpen, setIsModalOpen] = useState<boolean>(false);
 
@@ -354,6 +356,15 @@ export default function LandStudio() {
               Grid
             </button>
           </div>
+
+          <button
+            onClick={() => navigate("/quantum")}
+            className="flex items-center gap-1.5 rounded-xl bg-blue-600 px-3.5 py-2 text-xs font-semibold text-white shadow-xs hover:bg-blue-700 transition-all self-start md:self-auto"
+          >
+            <Cpu className="h-3.5 w-3.5" />
+            <span>Launch QAOA Land Optimizer</span>
+            <ChevronRight className="h-3 w-3" />
+          </button>
         </div>
 
         {/* Search & Filter Toolbar */}
@@ -495,7 +506,7 @@ export default function LandStudio() {
               parcels={filteredParcels}
               selectedParcelId={selectedParcel?.id ?? null}
               onSelectParcel={(p) => setSelectedParcel(p)}
-              winningParcels={MOCK_QUANTUM_RESULT.decoded_solution.selected_parcels}
+              winningParcels={winningParcels}
             />
           </div>
 
@@ -505,6 +516,7 @@ export default function LandStudio() {
                 key={parcel.id}
                 parcel={parcel}
                 isSelected={selectedParcel?.id === parcel.id}
+                isWinner={winningParcels.includes(parcel.name)}
                 onSelect={(p) => setSelectedParcel(p)}
                 onOpenModal={handleOpenModal}
               />
@@ -522,7 +534,7 @@ export default function LandStudio() {
               selectedParcelId={selectedParcel?.id ?? null}
               onSelectParcel={(p) => setSelectedParcel(p)}
               onOpenProfile={handleOpenModal}
-              winningParcels={MOCK_QUANTUM_RESULT.decoded_solution.selected_parcels}
+              winningParcels={winningParcels}
               onUserParcelImported={(newP) => {
                 setAllParcels((prev) => [newP, ...prev]);
                 setSelectedParcel(newP);
@@ -536,6 +548,7 @@ export default function LandStudio() {
                 key={parcel.id}
                 parcel={parcel}
                 isSelected={selectedParcel?.id === parcel.id}
+                isWinner={winningParcels.includes(parcel.name)}
                 onSelect={(p) => setSelectedParcel(p)}
                 onOpenModal={handleOpenModal}
               />
@@ -551,7 +564,7 @@ export default function LandStudio() {
             parcels={filteredParcels}
             selectedParcelId={selectedParcel?.id ?? null}
             onSelectParcel={(p) => setSelectedParcel(p)}
-            winningParcels={MOCK_QUANTUM_RESULT.decoded_solution.selected_parcels}
+            winningParcels={winningParcels}
           />
         </div>
       )}
@@ -564,6 +577,7 @@ export default function LandStudio() {
               key={parcel.id}
               parcel={parcel}
               isSelected={selectedParcel?.id === parcel.id}
+              isWinner={winningParcels.includes(parcel.name)}
               onSelect={(p) => setSelectedParcel(p)}
               onOpenModal={handleOpenModal}
             />

@@ -133,3 +133,4 @@ class VQCGradientEngine:
             "is_consistent": is_consistent,
             "gradient_norm": float(np.linalg.norm(grad_shift)),
         }
+

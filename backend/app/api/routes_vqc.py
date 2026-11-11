@@ -354,7 +354,11 @@ async def run_vqc_benchmark(req: VQCBenchmarkRequest):
 @router.get("/experiments")
 async def list_vqc_experiments():
     """Returns catalog of historical VQC training runs and benchmarks."""
-    return VQCExperimentRegistry.list_all(limit=25)
+    exps = VQCExperimentRegistry.list_all(limit=25)
+    return {
+        "total_experiments": len(exps),
+        "experiments": exps,
+    }
 
 
 @router.get("/experiments/{experiment_id}")
@@ -367,3 +371,4 @@ async def get_vqc_experiment(experiment_id: str):
             detail=f"Experiment '{experiment_id}' not found",
         )
     return exp
+

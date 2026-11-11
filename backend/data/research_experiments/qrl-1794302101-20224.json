@@ -1,0 +1,33 @@
+{
+  "experiment_id": "qrl-1794302101-20224",
+  "title": "Automated Unit Test Bell State Verification",
+  "hypothesis": "Validation of Phi+ state formation and concurrence",
+  "experiment_type": "entanglement",
+  "num_qubits": 2,
+  "reproducibility_hash": "19152a650b8ca7ba546bded2d0288d900cfd72c79f805c3fc089e9ea3f33bc74",
+  "operations": [
+    {
+      "gate": "H",
+      "targets": [
+        0
+      ]
+    },
+    {
+      "gate": "CX",
+      "targets": [
+        1
+      ],
+      "controls": [
+        0
+      ]
+    }
+  ],
+  "observations": "Perfect fidelity observed under ideal statevector simulation.",
+  "results": {
+    "reduced_entropy": 0.6931,
+    "fidelity": 1.0
+  },
+  "created_at": "2026-11-10T09:15:01Z",
+  "timestamp": 1794302101.5399,
+  "qiskit_version": "2.6.2"
+}

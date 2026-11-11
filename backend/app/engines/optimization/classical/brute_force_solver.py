@@ -26,6 +26,18 @@ class BruteForceSolution:
     solver_name: str = "Exact Brute Force"
     energy_percentiles: Dict[str, float] = field(default_factory=dict)
 
+    @property
+    def ground_energy(self) -> float:
+        return self.minimum_energy
+
+    @property
+    def ground_bitstring(self) -> str:
+        return self.optimal_bitstring
+
+    @property
+    def worst_energy(self) -> float:
+        return float(self.energy_percentiles.get("p100_max", self.minimum_energy + 50.0))
+
 
 class BruteForceSolver:
     """

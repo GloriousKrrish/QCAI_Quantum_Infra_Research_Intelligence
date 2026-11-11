@@ -5,10 +5,17 @@ import {
   Boxes,
   Atom,
   Building2,
+  Compass,
   ChevronLeft,
   ChevronRight,
   ShieldCheck,
   Zap,
+  Database,
+  Network,
+  Layers,
+  Calculator,
+  Clock,
+  Award,
 } from "lucide-react";
 
 interface NavItem {
@@ -20,6 +27,13 @@ interface NavItem {
 
 const NAV_ITEMS: NavItem[] = [
   { label: "Geospatial Digital Twin", path: "/", icon: Boxes, badge: "3D GIS" },
+  { label: "3D Massing & Scenarios", path: "/development", icon: Layers, badge: "Phase 7.3" },
+  { label: "Cost & Material Studio", path: "/development/cost-estimation", icon: Calculator, badge: "Phase 7.4" },
+  { label: "Scheduling & Risk Studio", path: "/development/project-planning", icon: Clock, badge: "Phase 7.5" },
+  { label: "Unified Feasibility & ESG", path: "/development/feasibility", icon: Award, badge: "Phase 7.6" },
+  { label: "Infrastructure Intelligence", path: "/infrastructure", icon: Network, badge: "Phase 6" },
+  { label: "Intelligence Command Center", path: "/intelligence", icon: Compass, badge: "Phase 5.8" },
+  { label: "Real-World Data Center", path: "/data", icon: Database, badge: "Phase 5.9" },
   { label: "3D Quantum Lab", path: "/quantum", icon: Atom, badge: "Qiskit Aer" },
   { label: "Land Intelligence Studio", path: "/land", icon: Building2, badge: "IS 1172" },
 ];

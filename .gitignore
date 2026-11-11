@@ -10,9 +10,8 @@ dist/
 downloads/
 eggs/
 .eggs/
-# Python virtualenv / build libs
-/lib/
-/lib64/
+lib/
+lib64/
 parts/
 sdist/
 var/
@@ -36,4 +35,11 @@ frontend/dist/
 # OS
 .DS_Store
 Thumbs.db
+
+# Database temporary files
+*.db-wal
+*.db-shm
+*.db-journal
+*.log
+
 

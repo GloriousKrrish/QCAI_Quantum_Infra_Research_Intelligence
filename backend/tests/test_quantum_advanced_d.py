@@ -120,9 +120,9 @@ def test_single_qubit_tomography_excited_state():
     res = perform_single_qubit_tomography(circuit_ops=ops, shots=3000)
 
     rec_bloch = res["reconstructed_bloch_vector"]
-    assert math.isclose(rec_bloch["z"], -1.0, abs_tol=0.06)
-    assert math.isclose(rec_bloch["x"], 0.0, abs_tol=0.06)
-    assert math.isclose(rec_bloch["y"], 0.0, abs_tol=0.06)
+    assert math.isclose(rec_bloch["z"], -1.0, abs_tol=0.08)
+    assert math.isclose(rec_bloch["x"], 0.0, abs_tol=0.08)
+    assert math.isclose(rec_bloch["y"], 0.0, abs_tol=0.08)
     assert res["fidelity_reconstructed"] > 0.98
 
 

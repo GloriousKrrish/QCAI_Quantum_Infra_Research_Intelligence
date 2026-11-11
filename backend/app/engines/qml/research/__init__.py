@@ -1,0 +1,145 @@
+"""
+research/__init__.py - Package Exports for QML Scientific Research & Validation Engine.
+
+Phase 05.6 Scientific Validation Infrastructure.
+"""
+
+from .config import (
+    ResearchExperimentType,
+    StatisticalTestType,
+    CorrectionMethod,
+    NoiseType,
+    AblationFactor,
+    ModelFamily,
+    MultiSeedConfig,
+    CrossValidationConfig,
+    StatisticalComparisonConfig,
+    KernelConcentrationConfig,
+    BarrenPlateauConfig,
+    NoiseAnalysisConfig,
+    AblationConfig,
+    LearningCurveConfig,
+)
+from .schemas import (
+    ResearchHealthResponse,
+    DistributionSummary,
+    MultiSeedRequest,
+    MultiSeedResponse,
+    SeedRunRecord,
+    CrossValidationRequest,
+    CrossValidationResponse,
+    FoldMetricRecord,
+    StatisticalComparisonRequest,
+    StatisticalComparisonResponse,
+    ComparisonTestResult,
+    KernelConcentrationRequest,
+    KernelConcentrationResponse,
+    KernelScalePoint,
+    BarrenPlateauRequest,
+    BarrenPlateauResponse,
+    GradientVariancePoint,
+    NoiseAnalysisRequest,
+    NoiseAnalysisResponse,
+    NoiseDegradationPoint,
+    AblationRequest,
+    AblationResponse,
+    AblationVariantResult,
+    LearningCurveRequest,
+    LearningCurveResponse,
+    LearningCurveFractionPoint,
+    ResourceAnalysisRequest,
+    ResourceAnalysisResponse,
+    ResourcePoint,
+    ResearchReport,
+)
+from .statistical_tests import (
+    compute_distribution_summary,
+    compute_cohens_d,
+    compute_cliffs_delta,
+    run_paired_ttest,
+    run_wilcoxon_test,
+    run_mcnemar_test,
+    apply_pvalue_corrections,
+    compare_paired_models,
+)
+from .model_factory import ResearchModelFactory
+from .multi_seed import MultiSeedExperimentEngine
+from .cross_validation import ResearchCrossValidationEngine
+from .statistical_comparator import StatisticalComparisonEngine
+from .kernel_analysis import KernelConcentrationAnalyzer
+from .barren_plateau import BarrenPlateauDiagnostics
+from .noise_analysis import QuantumNoiseAnalyzer
+from .ablation_studies import AblationStudyEngine
+from .learning_curves import LearningCurveProfiler
+from .resource_analysis import ResourceProfilingEngine
+from .experiment_registry import ResearchExperimentRegistry, ResearchExperimentRecord
+from .report_generator import ScientificReportGenerator
+
+__all__ = [
+    "ResearchExperimentType",
+    "StatisticalTestType",
+    "CorrectionMethod",
+    "NoiseType",
+    "AblationFactor",
+    "ModelFamily",
+    "MultiSeedConfig",
+    "CrossValidationConfig",
+    "StatisticalComparisonConfig",
+    "KernelConcentrationConfig",
+    "BarrenPlateauConfig",
+    "NoiseAnalysisConfig",
+    "AblationConfig",
+    "LearningCurveConfig",
+    "ResearchHealthResponse",
+    "DistributionSummary",
+    "MultiSeedRequest",
+    "MultiSeedResponse",
+    "SeedRunRecord",
+    "CrossValidationRequest",
+    "CrossValidationResponse",
+    "FoldMetricRecord",
+    "StatisticalComparisonRequest",
+    "StatisticalComparisonResponse",
+    "ComparisonTestResult",
+    "KernelConcentrationRequest",
+    "KernelConcentrationResponse",
+    "KernelScalePoint",
+    "BarrenPlateauRequest",
+    "BarrenPlateauResponse",
+    "GradientVariancePoint",
+    "NoiseAnalysisRequest",
+    "NoiseAnalysisResponse",
+    "NoiseDegradationPoint",
+    "AblationRequest",
+    "AblationResponse",
+    "AblationVariantResult",
+    "LearningCurveRequest",
+    "LearningCurveResponse",
+    "LearningCurveFractionPoint",
+    "ResourceAnalysisRequest",
+    "ResourceAnalysisResponse",
+    "ResourcePoint",
+    "ResearchReport",
+    "compute_distribution_summary",
+    "compute_cohens_d",
+    "compute_cliffs_delta",
+    "run_paired_ttest",
+    "run_wilcoxon_test",
+    "run_mcnemar_test",
+    "apply_pvalue_corrections",
+    "compare_paired_models",
+    "ResearchModelFactory",
+    "MultiSeedExperimentEngine",
+    "ResearchCrossValidationEngine",
+    "StatisticalComparisonEngine",
+    "KernelConcentrationAnalyzer",
+    "BarrenPlateauDiagnostics",
+    "QuantumNoiseAnalyzer",
+    "AblationStudyEngine",
+    "LearningCurveProfiler",
+    "ResourceProfilingEngine",
+    "ResearchExperimentRegistry",
+    "ResearchExperimentRecord",
+    "ScientificReportGenerator",
+]
+

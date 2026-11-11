@@ -1,4 +1,5 @@
 import { useState, useEffect } from "react";
+import { useSearchParams } from "react-router-dom";
 import {
   Atom,
   Cpu,
@@ -23,6 +24,7 @@ import {
   Scan,
   Zap,
   BrainCircuit,
+  Target,
 } from "lucide-react";
 import {
   BarChart,
@@ -52,7 +54,16 @@ import NoiseDecoherenceLab from "../components/quantum/NoiseDecoherenceLab";
 import ErrorCorrectionLab from "../components/quantum/ErrorCorrectionLab";
 import TomographyLab from "../components/quantum/TomographyLab";
 import QuantumOptimizationLab from "../components/quantum/QuantumOptimizationLab";
+import QuantumLandPortfolioOptimizer from "../components/quantum/QuantumLandPortfolioOptimizer";
 import VQCLab from "../components/quantum/VQCLab";
+import QNNLab from "../components/quantum/QNNLab";
+import QuantumKernelLab from "../components/quantum/QuantumKernelLab";
+import HybridQuantumLearningLab from "../components/quantum/HybridQuantumLearningLab";
+import QuantumResearchLab from "../components/quantum/QuantumResearchLab";
+import QuantumOptimizationResearchLab from "../components/quantum/QuantumOptimizationResearchLab";
+import QuantumExecutionStudio from "../components/quantum/execution_studio/QuantumExecutionStudio";
+import QuantumResearchLabWorkspace from "../components/quantum/research_lab/QuantumResearchLabWorkspace";
+import QuantumBenchmarkCenterWorkspace from "../components/quantum/benchmark_center/QuantumBenchmarkCenterWorkspace";
 import {
   MOCK_QUANTUM_RESULT,
   MOCK_BENCHMARK,
@@ -68,6 +79,10 @@ import {
 } from "../lib/api";
 
 type QuantumTab =
+  | "execution_studio"
+  | "research_laboratory"
+  | "benchmark_center"
+  | "portfolio_optimizer"
   | "playground"
   | "evolution"
   | "density_matrix"
@@ -80,11 +95,18 @@ type QuantumTab =
   | "math_explorer"
   | "optimization_research"
   | "vqc_lab"
+  | "qnn_lab"
+  | "kernel_lab"
+  | "hybrid_lab"
+  | "research_lab"
+  | "opt_research_lab"
   | "qaoa_optimizer"
   | "benchmarks";
 
 export default function QuantumLab() {
-  const [activeTab, setActiveTab] = useState<QuantumTab>("playground");
+  const [searchParams] = useSearchParams();
+  const initialTab = (searchParams.get("tab") as QuantumTab) || "execution_studio";
+  const [activeTab, setActiveTab] = useState<QuantumTab>(initialTab);
 
   // Playground simulation state
   const [playgroundSimResult, setPlaygroundSimResult] = useState<CircuitSimulateResponse | null>(null);
@@ -224,6 +246,62 @@ export default function QuantumLab() {
 
         {/* ── Navigation Tabs ───────────────────────────────────────── */}
         <div className="mt-6 flex flex-wrap border-b border-slate-100 gap-1.5 overflow-x-auto text-xs font-bold pb-1">
+          {/* Flagship 1: Quantum Execution Studio */}
+          <button
+            onClick={() => setActiveTab("execution_studio")}
+            className={cn(
+              "flex items-center gap-1.5 border-b-2 px-3.5 py-2 transition-all whitespace-nowrap font-bold",
+              activeTab === "execution_studio"
+                ? "border-blue-600 text-blue-600 bg-blue-50/90 rounded-t-lg shadow-xs ring-1 ring-blue-500/20"
+                : "border-transparent text-slate-800 hover:text-blue-600 bg-slate-50/50"
+            )}
+          >
+            <Cpu className="h-4 w-4 text-blue-600" />
+            ⚡ Quantum Execution Studio
+          </button>
+
+          {/* Flagship 2: Quantum Research Laboratory (QX-03) */}
+          <button
+            onClick={() => setActiveTab("research_laboratory")}
+            className={cn(
+              "flex items-center gap-1.5 border-b-2 px-3.5 py-2 transition-all whitespace-nowrap font-bold",
+              activeTab === "research_laboratory"
+                ? "border-purple-600 text-purple-600 bg-purple-50/90 rounded-t-lg shadow-xs ring-1 ring-purple-500/20"
+                : "border-transparent text-slate-800 hover:text-purple-600 bg-slate-50/50"
+            )}
+          >
+            <Sparkles className="h-4 w-4 text-purple-600" />
+            🔬 Quantum Research Laboratory (QX-03)
+          </button>
+
+          {/* Flagship 3: Quantum Benchmark Center (QX-04) */}
+          <button
+            onClick={() => setActiveTab("benchmark_center")}
+            className={cn(
+              "flex items-center gap-1.5 border-b-2 px-3.5 py-2 transition-all whitespace-nowrap font-bold",
+              activeTab === "benchmark_center"
+                ? "border-indigo-600 text-indigo-600 bg-indigo-50/90 rounded-t-lg shadow-xs ring-1 ring-indigo-500/20"
+                : "border-transparent text-slate-800 hover:text-indigo-600 bg-slate-50/50"
+            )}
+          >
+            <BarChart3 className="h-4 w-4 text-indigo-600" />
+            📊 Quantum Benchmark Center (QX-04)
+          </button>
+
+          {/* Group 0: Quantum Land Portfolio Optimizer */}
+          <button
+            onClick={() => setActiveTab("portfolio_optimizer")}
+            className={cn(
+              "flex items-center gap-1.5 border-b-2 px-3.5 py-2 transition-all whitespace-nowrap font-bold",
+              activeTab === "portfolio_optimizer" || activeTab === "qaoa_optimizer"
+                ? "border-blue-600 text-blue-600 bg-blue-50/80 rounded-t-lg shadow-2xs"
+                : "border-transparent text-slate-700 hover:text-blue-600"
+            )}
+          >
+            <Atom className="h-4 w-4 text-blue-600 animate-spin" style={{ animationDuration: "10s" }} />
+            Land Portfolio Optimizer
+          </button>
+
           {/* Group 1: Foundations */}
           <button
             onClick={() => setActiveTab("playground")}
@@ -370,6 +448,66 @@ export default function QuantumLab() {
             Phase 05.2 VQC Lab
           </button>
           <button
+            onClick={() => setActiveTab("qnn_lab")}
+            className={cn(
+              "flex items-center gap-1.5 border-b-2 px-3 py-2 transition-all whitespace-nowrap",
+              activeTab === "qnn_lab"
+                ? "border-emerald-600 text-emerald-700 bg-emerald-50/60 rounded-t-lg font-semibold"
+                : "border-transparent text-slate-500 hover:text-slate-800"
+            )}
+          >
+            <BrainCircuit className="h-3.5 w-3.5 text-emerald-600" />
+            Phase 05.3 QNN Lab
+          </button>
+          <button
+            onClick={() => setActiveTab("kernel_lab")}
+            className={cn(
+              "flex items-center gap-1.5 border-b-2 px-3 py-2 transition-all whitespace-nowrap",
+              activeTab === "kernel_lab"
+                ? "border-amber-600 text-amber-700 bg-amber-50/60 rounded-t-lg font-semibold"
+                : "border-transparent text-slate-500 hover:text-slate-800"
+            )}
+          >
+            <Sparkles className="h-3.5 w-3.5 text-amber-600" />
+            Phase 05.4 Kernel Lab
+          </button>
+          <button
+            onClick={() => setActiveTab("hybrid_lab")}
+            className={cn(
+              "flex items-center gap-1.5 border-b-2 px-3 py-2 transition-all whitespace-nowrap",
+              activeTab === "hybrid_lab"
+                ? "border-indigo-600 text-indigo-700 bg-indigo-50/60 rounded-t-lg font-semibold"
+                : "border-transparent text-slate-500 hover:text-slate-800"
+            )}
+          >
+            <BrainCircuit className="h-3.5 w-3.5 text-indigo-600" />
+            Phase 05.5 Hybrid Lab
+          </button>
+          <button
+            onClick={() => setActiveTab("research_lab")}
+            className={cn(
+              "flex items-center gap-1.5 border-b-2 px-3 py-2 transition-all whitespace-nowrap",
+              activeTab === "research_lab"
+                ? "border-blue-600 text-blue-700 bg-blue-50/60 rounded-t-lg font-semibold"
+                : "border-transparent text-slate-500 hover:text-slate-800"
+            )}
+          >
+            <Scale className="h-3.5 w-3.5 text-blue-600" />
+            Phase 05.6 Research Lab
+          </button>
+          <button
+            onClick={() => setActiveTab("opt_research_lab")}
+            className={cn(
+              "flex items-center gap-1.5 border-b-2 px-3 py-2 transition-all whitespace-nowrap",
+              activeTab === "opt_research_lab"
+                ? "border-blue-600 text-blue-700 bg-blue-50/60 rounded-t-lg font-semibold"
+                : "border-transparent text-slate-500 hover:text-slate-800"
+            )}
+          >
+            <Target className="h-3.5 w-3.5 text-blue-600" />
+            Phase 05.7 Optimization Research
+          </button>
+          <button
             onClick={() => setActiveTab("qaoa_optimizer")}
             className={cn(
               "flex items-center gap-1.5 border-b-2 px-3 py-2 transition-all whitespace-nowrap",
@@ -395,6 +533,31 @@ export default function QuantumLab() {
           </button>
         </div>
       </div>
+
+      {/* ── FLAGSHIP 1: QUANTUM EXECUTION STUDIO ────────────────────────── */}
+      {activeTab === "execution_studio" && <QuantumExecutionStudio />}
+
+      {/* ── FLAGSHIP 2: QUANTUM RESEARCH LABORATORY (QX-03) ──────────────── */}
+      {activeTab === "research_laboratory" && (
+        <QuantumResearchLabWorkspace
+          onNavigateToStudio={() => {
+            setActiveTab("execution_studio");
+          }}
+        />
+      )}
+
+      {/* ── FLAGSHIP 3: QUANTUM BENCHMARK CENTER (QX-04) ────────────────── */}
+      {activeTab === "benchmark_center" && (
+        <QuantumBenchmarkCenterWorkspace
+          onNavigateToStudio={() => setActiveTab("execution_studio")}
+          onNavigateToResearch={() => setActiveTab("research_laboratory")}
+        />
+      )}
+
+      {/* ── TAB 0: QUANTUM LAND PORTFOLIO OPTIMIZER ───────────────────── */}
+      {activeTab === "portfolio_optimizer" && (
+        <QuantumLandPortfolioOptimizer onOpenStudio={() => setActiveTab("execution_studio")} />
+      )}
 
       {/* ── TAB 1: QUANTUM PLAYGROUND ─────────────────────────────────── */}
       {activeTab === "playground" && (
@@ -530,9 +693,25 @@ export default function QuantumLab() {
       {/* ── TAB: PHASE 05.2 VARIATIONAL QUANTUM CLASSIFIER (VQC) LAB ──── */}
       {activeTab === "vqc_lab" && <VQCLab />}
 
+      {/* ── TAB: PHASE 05.3 QUANTUM NEURAL NETWORK (QNN) LAB ──── */}
+      {activeTab === "qnn_lab" && <QNNLab />}
+
+      {/* ── TAB: PHASE 05.4 QUANTUM KERNELS & QSVM LAB ──── */}
+      {activeTab === "kernel_lab" && <QuantumKernelLab />}
+
+      {/* ── TAB: PHASE 05.5 ADVANCED HYBRID QUANTUM LEARNING LAB ──── */}
+      {activeTab === "hybrid_lab" && <HybridQuantumLearningLab />}
+
+      {/* ── TAB: PHASE 05.6 QUANTUM SCIENTIFIC RESEARCH & VALIDATION LAB ── */}
+      {activeTab === "research_lab" && <QuantumResearchLab />}
+
+      {/* ── TAB: PHASE 05.7 QUANTUM OPTIMIZATION RESEARCH & BENCHMARKING LAB ── */}
+      {activeTab === "opt_research_lab" && <QuantumOptimizationResearchLab />}
+
       {/* ── TAB 4: QAOA LAND OPTIMIZER (PRESERVED) ────────────────────── */}
       {activeTab === "qaoa_optimizer" && (
         <div className="space-y-6">
+          <QuantumLandPortfolioOptimizer />
           <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
             {/* 3D Module A: Single Qubit Bloch Model */}
             <div className="space-y-3">

@@ -76,10 +76,15 @@ class VQCMeasurementEngine:
             result = backend.run(meas_qc, shots=self.shots).result()
             counts = result.get_counts()
 
-            # For z0 observable: compare counts where qubit 0 is '0' vs '1'
-            # In Qiskit bitstring 'b_{n-1}...b_1 b_0', qubit 0 is bitstring[-1]
-            p0_counts = sum(cnt for bstr, cnt in counts.items() if bstr[-1] == "0")
-            p1_counts = sum(cnt for bstr, cnt in counts.items() if bstr[-1] == "1")
+            if self.observable_type == "parity_z":
+                # Parity observable: eigenvalue is (-1)^count('1')
+                p0_counts = sum(cnt for bstr, cnt in counts.items() if bstr.count("1") % 2 == 0)
+                p1_counts = sum(cnt for bstr, cnt in counts.items() if bstr.count("1") % 2 == 1)
+            else:
+                # For z0 observable: compare counts where qubit 0 is '0' vs '1'
+                # In Qiskit bitstring 'b_{n-1}...b_1 b_0', qubit 0 is bitstring[-1]
+                p0_counts = sum(cnt for bstr, cnt in counts.items() if bstr[-1] == "0")
+                p1_counts = sum(cnt for bstr, cnt in counts.items() if bstr[-1] == "1")
             exp_val = float((p0_counts - p1_counts) / self.shots)
 
         # Numerical clamp to valid expectation range [-1.0, 1.0]
@@ -105,3 +110,4 @@ class VQCMeasurementEngine:
         p0 = (1.0 + clamped) / 2.0
         p1 = (1.0 - clamped) / 2.0
         return float(p0), float(p1)
+

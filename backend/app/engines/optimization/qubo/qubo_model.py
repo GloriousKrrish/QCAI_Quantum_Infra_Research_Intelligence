@@ -53,6 +53,10 @@ class QUBOModel:
     def constant_offset(self, value: float) -> None:
         self.offset = float(value)
 
+    def to_dense_matrix(self) -> np.ndarray:
+        """Return a copy of the dense 2D numpy array representation."""
+        return self.matrix.copy()
+
     def to_symmetric_matrix(self) -> np.ndarray:
         return (self.matrix + self.matrix.T) / 2.0
 

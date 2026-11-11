@@ -413,3 +413,22 @@ async def benchmark(
     parcels = get_all_parcels()
     comparison, _ = run_benchmark(parcels, budget_crore)
     return comparison
+
+
+@router.post(
+    "/portfolio/optimize",
+    summary="Execute Interactive Quantum Land Portfolio Optimization",
+    description="Accepts user-specified candidate parcels, budget cap, and incompatibility exclusions to solve via QAOA & classical baselines on Aer simulator.",
+)
+async def optimize_portfolio_interactive(
+    req: Dict[str, Any],
+) -> Dict[str, Any]:
+    """Execute Interactive Land Portfolio Optimization workflow."""
+    from backend.app.engines.quantum_core.portfolio_workflow import (
+        QuantumLandPortfolioOptimizer,
+        LandPortfolioOptimizationRequest,
+    )
+    parsed = LandPortfolioOptimizationRequest(**req)
+    res = QuantumLandPortfolioOptimizer.execute_workflow(parsed)
+    return res.model_dump()
+

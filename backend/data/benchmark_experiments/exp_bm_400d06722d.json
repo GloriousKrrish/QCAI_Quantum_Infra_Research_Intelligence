@@ -1,0 +1,10 @@
+{
+  "benchmark_type": "algorithm_comparison",
+  "problem_type": "max_cut",
+  "num_variables": 4,
+  "best_solver": "SciPy HiGHS MILP",
+  "results": [],
+  "experiment_id": "exp_bm_400d06722d",
+  "saved_at": "2026-11-10T14:23:33Z",
+  "reproducibility_hash": "2698640f4f7d56c5eada0a351912b0929542ea3031267d0451335c1069a65e80"
+}

@@ -177,3 +177,4 @@ class VariationalQuantumClassifier:
             "total_gates": len(sample_qc.data),
             "current_weights_norm": float(np.linalg.norm(self.weights)),
         }
+

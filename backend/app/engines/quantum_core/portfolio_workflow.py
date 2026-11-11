@@ -1,0 +1,443 @@
+"""
+Quantum Land Portfolio Optimization Workflow.
+
+Translates candidate land parcel parameters, budget caps, and mutual incompatibility
+constraints into a standardized OptimizationProblemDefinition, compiles to QUBO and
+Ising models, executes QAOA (and classical baselines) on Qiskit Aer, validates solutions,
+and returns full financial, computational, and physical decodings.
+"""
+
+from __future__ import annotations
+
+import time
+from typing import Any, Dict, List, Optional, Tuple
+import numpy as np
+from pydantic import BaseModel, Field
+
+from ..optimization.qubo.qubo_model import QUBOModel
+from ..optimization.qubo.qubo_ising_converter import IsingModel
+from .schemas import (
+    OptimizationSense,
+    ConstraintType,
+    SolverType,
+    SolverConfigSchema,
+    SolverSolutionSchema,
+    ValidationResultSchema,
+)
+from .problem_interface import (
+    OptimizationProblemDefinition,
+    DecisionVariableRegister,
+)
+from .qubo_compiler import QUBOCompiler
+from .ising_compiler import IsingHamiltonianCompiler
+from .qaoa_engine import QAOAExecutionEngine
+from .classical_engine import ClassicalSolverEngine
+from .solution_validator import IndependentSolutionValidator
+from .experiment_registry import QuantumExperimentRegistry
+
+
+class CandidateParcelInput(BaseModel):
+    id: str = Field(..., description="Unique parcel identifier, e.g. 'P1'")
+    name: str = Field(..., description="Parcel label, e.g. 'Hinjawadi Tech Zone'")
+    cost_crore: float = Field(..., gt=0, description="Acquisition cost in ₹ Crore")
+    expected_return_crore: float = Field(..., gt=0, description="Expected financial return in ₹ Crore")
+    area_acres: Optional[float] = Field(default=5.0, description="Land area in acres")
+    zone_type: Optional[str] = Field(default="Commercial IT", description="Zoning classification")
+
+
+class IncompatibilityConstraintInput(BaseModel):
+    parcel_a: str = Field(..., description="Parcel ID or Name")
+    parcel_b: str = Field(..., description="Parcel ID or Name")
+    reason: Optional[str] = Field(default="Mutual zoning exclusion / geographic risk limit")
+
+
+class LandPortfolioOptimizationRequest(BaseModel):
+    candidate_parcels: List[CandidateParcelInput] = Field(
+        ...,
+        min_length=2,
+        description="List of candidate parcels to select from",
+    )
+    budget_crore: float = Field(..., gt=0, description="Maximum total acquisition budget in ₹ Crore")
+    incompatibilities: Optional[List[IncompatibilityConstraintInput]] = Field(
+        default_factory=list,
+        description="Pairs of parcels that cannot be acquired together",
+    )
+    qaoa_depth_p: int = Field(default=2, ge=1, le=5, description="QAOA circuit depth p")
+    qaoa_shots: int = Field(default=2048, ge=100, le=10000, description="Measurement sampling shots")
+    optimizer_name: str = Field(default="COBYLA", description="Classical optimizer for QAOA angles")
+    include_classical: bool = Field(default=True, description="Run exact classical and heuristic baselines")
+    seed: Optional[int] = Field(default=42, description="Random seed for reproducibility")
+
+
+class SelectedParcelDetail(BaseModel):
+    id: str
+    name: str
+    cost_crore: float
+    expected_return_crore: float
+    roi_percent: float
+    zone_type: str
+
+
+class PortfolioDecodedResult(BaseModel):
+    selected_parcels: List[SelectedParcelDetail]
+    selected_indices: List[int]
+    total_cost_crore: float
+    total_expected_return_crore: float
+    net_profit_crore: float
+    roi_percent: float
+    budget_crore: float
+    budget_utilized_percent: float
+    is_budget_feasible: bool
+    is_incompatibility_feasible: bool
+    violations: List[str]
+
+
+class SolverComparisonEntry(BaseModel):
+    solver_name: str
+    solver_type: str
+    optimal_bitstring: str
+    selected_parcel_names: List[str]
+    total_cost_crore: float
+    total_return_crore: float
+    objective_value: float
+    energy: float
+    is_feasible: bool
+    runtime_ms: float
+    approximation_ratio: float
+
+
+class LandPortfolioOptimizationResponse(BaseModel):
+    workflow_id: str
+    reproducibility_hash: str
+    timestamp: str
+    input_summary: Dict[str, Any]
+    qaoa_solution: PortfolioDecodedResult
+    qaoa_circuit_metrics: Dict[str, Any]
+    measurement_distribution: List[Dict[str, Any]]
+    classical_comparisons: List[SolverComparisonEntry]
+    qubo_formulation: Dict[str, Any]
+    ising_formulation: Dict[str, Any]
+    validation_report: Dict[str, Any]
+
+
+class QuantumLandPortfolioOptimizer:
+    """
+    End-to-End Orchestrator for Quantum Land Portfolio Selection.
+    """
+
+    @classmethod
+    def execute_workflow(
+        cls,
+        req: LandPortfolioOptimizationRequest,
+    ) -> LandPortfolioOptimizationResponse:
+        start_time = time.perf_counter()
+        now_iso = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+
+        parcels = req.candidate_parcels
+        n = len(parcels)
+        id_to_idx = {p.id: i for i, p in enumerate(parcels)}
+        name_to_idx = {p.name: i for i, p in enumerate(parcels)}
+
+        def resolve_idx(identifier: str) -> Optional[int]:
+            if identifier in id_to_idx:
+                return id_to_idx[identifier]
+            if identifier in name_to_idx:
+                return name_to_idx[identifier]
+            return None
+
+        # ── 1. Formulate Original Constrained Problem ────────────────────────
+        prob = OptimizationProblemDefinition(
+            name="Quantum Land Portfolio Selection",
+            sense=OptimizationSense.MAXIMIZE,
+            description=f"Select optimal land portfolio from {n} candidate parcels under ₹{req.budget_crore:.2f} Cr budget",
+            metadata={
+                "budget_crore": req.budget_crore,
+                "candidate_parcels_count": n,
+            },
+        )
+
+        for i, p in enumerate(parcels):
+            prob.add_variable(
+                name=f"x_{i}",
+                description=p.name,
+                parcel_id=p.id,
+                cost_crore=p.cost_crore,
+                expected_return=p.expected_return_crore,
+            )
+
+        # Objective: Maximize expected return
+        linear_returns = {f"x_{i}": p.expected_return_crore for i, p in enumerate(parcels)}
+        prob.set_linear_objective(linear_returns)
+
+        # Constraint 1: Acquisition budget constraint: Σ c_i x_i <= budget
+        budget_coeffs = {f"x_{i}": p.cost_crore for i, p in enumerate(parcels)}
+        prob.add_linear_constraint(
+            name="budget_limit",
+            coefficients=budget_coeffs,
+            constraint_type=ConstraintType.LESS_THAN_OR_EQUAL,
+            rhs=req.budget_crore,
+        )
+
+        # Constraint 2: Mutual Incompatibility Constraints: x_a + x_b <= 1
+        active_incompat_pairs: List[Tuple[int, int]] = []
+        if req.incompatibilities:
+            for idx, incomp in enumerate(req.incompatibilities):
+                i_a = resolve_idx(incomp.parcel_a)
+                i_b = resolve_idx(incomp.parcel_b)
+                if i_a is not None and i_b is not None and i_a != i_b:
+                    pair = (min(i_a, i_b), max(i_a, i_b))
+                    if pair not in active_incompat_pairs:
+                        active_incompat_pairs.append(pair)
+                        prob.add_linear_constraint(
+                            name=f"incompatible_{pair[0]}_{pair[1]}",
+                            coefficients={f"x_{pair[0]}": 1.0, f"x_{pair[1]}": 1.0},
+                            constraint_type=ConstraintType.LESS_THAN_OR_EQUAL,
+                            rhs=1.0,
+                        )
+
+        # ── 2. Compile to QUBO ───────────────────────────────────────────────
+        qubo_model, qubo_meta = QUBOCompiler.compile(prob)
+
+        # ── 3. Compile to Ising Spin Hamiltonian ─────────────────────────────
+        ising_model, sparse_pauli_op, ising_meta = IsingHamiltonianCompiler.compile(qubo_model)
+
+        # ── 4. Solve via Classical Solvers for True Optimum ──────────────────
+        classical_entries: List[SolverComparisonEntry] = []
+        best_exact_solution: Optional[SolverSolutionSchema] = None
+
+        if req.include_classical:
+            # A. Exact Brute Force (or HiGHS MILP)
+            exact_res = ClassicalSolverEngine.solve(
+                solver_type=SolverType.EXACT_BRUTE_FORCE if qubo_model.num_variables <= 18 else SolverType.CLASSICAL_MILP,
+                qubo=qubo_model,
+                seed=req.seed,
+            )
+            best_exact_solution = exact_res
+            exact_decoded = cls._decode_bitstring(exact_res.optimal_bitstring, parcels, req.budget_crore, active_incompat_pairs)
+            classical_entries.append(
+                SolverComparisonEntry(
+                    solver_name="Exact Classical Ground Truth (MILP / Brute Force)",
+                    solver_type="EXACT",
+                    optimal_bitstring=exact_res.optimal_bitstring,
+                    selected_parcel_names=[p.name for p in exact_decoded.selected_parcels],
+                    total_cost_crore=exact_decoded.total_cost_crore,
+                    total_return_crore=exact_decoded.total_expected_return_crore,
+                    objective_value=exact_decoded.total_expected_return_crore,
+                    energy=exact_res.energy,
+                    is_feasible=exact_decoded.is_budget_feasible and exact_decoded.is_incompatibility_feasible,
+                    runtime_ms=exact_res.runtime_ms,
+                    approximation_ratio=1.0,
+                )
+            )
+
+            # B. Simulated Annealing
+            sa_res = ClassicalSolverEngine.solve(
+                solver_type=SolverType.SIMULATED_ANNEALING,
+                qubo=qubo_model,
+                seed=req.seed,
+            )
+            sa_decoded = cls._decode_bitstring(sa_res.optimal_bitstring, parcels, req.budget_crore, active_incompat_pairs)
+            sa_ratio = 1.0
+            if exact_res and abs(exact_res.energy) > 1e-9:
+                sa_ratio = float(min(1.0, max(0.0, sa_res.energy / exact_res.energy)))
+            classical_entries.append(
+                SolverComparisonEntry(
+                    solver_name="Metropolis Simulated Annealing",
+                    solver_type="HEURISTIC",
+                    optimal_bitstring=sa_res.optimal_bitstring,
+                    selected_parcel_names=[p.name for p in sa_decoded.selected_parcels],
+                    total_cost_crore=sa_decoded.total_cost_crore,
+                    total_return_crore=sa_decoded.total_expected_return_crore,
+                    objective_value=sa_decoded.total_expected_return_crore,
+                    energy=sa_res.energy,
+                    is_feasible=sa_decoded.is_budget_feasible and sa_decoded.is_incompatibility_feasible,
+                    runtime_ms=sa_res.runtime_ms,
+                    approximation_ratio=round(sa_ratio, 4),
+                )
+            )
+
+        # ── 5. Execute QAOA on Qiskit Aer ────────────────────────────────────
+        use_sv = qubo_model.num_variables <= 12
+        qaoa_engine = QAOAExecutionEngine(
+            depth_p=req.qaoa_depth_p,
+            shots=req.qaoa_shots,
+            optimizer_name=req.optimizer_name,
+            seed=req.seed,
+            use_statevector=use_sv,
+        )
+        known_ground = best_exact_solution.energy if best_exact_solution else None
+        qaoa_res: SolverSolutionSchema = qaoa_engine.solve(
+            qubo=qubo_model,
+            known_ground_energy=known_ground,
+        )
+
+        # Decode QAOA bitstring for original parcel variables (first n bits)
+        qaoa_decoded = cls._decode_bitstring(qaoa_res.optimal_bitstring, parcels, req.budget_crore, active_incompat_pairs)
+
+        # Compute QAOA approximation ratio relative to exact ground truth
+        qaoa_ratio = 1.0
+        if best_exact_solution and abs(best_exact_solution.energy) > 1e-9:
+            qaoa_ratio = float(min(1.0, max(0.0, qaoa_res.energy / best_exact_solution.energy)))
+
+        classical_entries.insert(
+            0,
+            SolverComparisonEntry(
+                solver_name=f"QAOA (Depth p={req.qaoa_depth_p}, Aer Simulator)",
+                solver_type="QUANTUM_APPROXIMATE",
+                optimal_bitstring=qaoa_res.optimal_bitstring,
+                selected_parcel_names=[p.name for p in qaoa_decoded.selected_parcels],
+                total_cost_crore=qaoa_decoded.total_cost_crore,
+                total_return_crore=qaoa_decoded.total_expected_return_crore,
+                objective_value=qaoa_decoded.total_expected_return_crore,
+                energy=qaoa_res.energy,
+                is_feasible=qaoa_decoded.is_budget_feasible and qaoa_decoded.is_incompatibility_feasible,
+                runtime_ms=qaoa_res.runtime_ms,
+                approximation_ratio=round(qaoa_ratio, 4),
+            ),
+        )
+
+        # Top measurement distribution entries for plotting (first 8)
+        prob_distribution = [
+            {
+                "bitstring": item.get("bitstring", ""),
+                "probability": float(item.get("probability", 0.0)),
+                "is_optimal": item.get("bitstring", "") == qaoa_res.optimal_bitstring,
+            }
+            for item in (qaoa_res.top_bitstrings or [])[:8]
+        ]
+
+        # ── 6. Independent Solution Validation ───────────────────────────────
+        val_report: ValidationResultSchema = IndependentSolutionValidator.validate(
+            problem=prob,
+            candidate_bitstring=qaoa_res.optimal_bitstring,
+            qubo=qubo_model,
+            ising=ising_model,
+            reference_ground_energy=best_exact_solution.energy if best_exact_solution else None,
+        )
+
+        # ── 7. Generate Provenance & Register in Ledger ──────────────────────
+        workflow_id = f"QPORT-{int(time.time()*1000)}"
+        fingerprint_dict = {
+            "budget": req.budget_crore,
+            "parcels": [p.model_dump() for p in parcels],
+            "incompatibilities": [inc.model_dump() for inc in (req.incompatibilities or [])],
+            "p": req.qaoa_depth_p,
+            "shots": req.qaoa_shots,
+            "seed": req.seed,
+        }
+        rep_hash = QuantumExperimentRegistry.generate_fingerprint(fingerprint_dict)
+
+        total_elapsed_ms = (time.perf_counter() - start_time) * 1000.0
+
+        return LandPortfolioOptimizationResponse(
+            workflow_id=workflow_id,
+            reproducibility_hash=rep_hash,
+            timestamp=now_iso,
+            input_summary={
+                "parcels_evaluated": n,
+                "budget_crore": req.budget_crore,
+                "incompatibilities_count": len(active_incompat_pairs),
+                "qubo_total_variables": qubo_model.num_variables,
+                "slack_variables_count": len(qubo_meta.get("slack_variables", [])),
+                "total_workflow_runtime_ms": round(total_elapsed_ms, 2),
+            },
+            qaoa_solution=qaoa_decoded,
+            qaoa_circuit_metrics={
+                "circuit_depth_p": req.qaoa_depth_p,
+                "num_qubits": qubo_model.num_variables,
+                "optimizer": req.optimizer_name,
+                "shots": req.qaoa_shots,
+                "optimal_energy": round(qaoa_res.energy, 6),
+                "qaoa_runtime_ms": round(qaoa_res.runtime_ms, 2),
+                "optimal_angles": [round(float(a), 4) for a in qaoa_res.extra_metadata.get("optimal_parameters", [])],
+            },
+            measurement_distribution=prob_distribution,
+            classical_comparisons=classical_entries,
+            qubo_formulation={
+                "variable_names": qubo_model.variable_names,
+                "num_variables": qubo_model.num_variables,
+                "offset": round(qubo_model.offset, 4),
+                "q_matrix": np.round(qubo_model.matrix, 4).tolist(),
+            },
+            ising_formulation={
+                "num_spins": len(ising_model.h),
+                "offset_c0": round(ising_model.offset, 4),
+                "pauli_terms_count": len(ising_meta.get("pauli_strings", [])),
+                "algebraic_equivalence_verified": ising_meta.get("verified_equivalence", True),
+            },
+            validation_report={
+                "is_feasible": val_report.is_feasible,
+                "total_violation": round(val_report.total_violation, 6),
+                "original_objective": round(val_report.original_objective, 4),
+                "qubo_energy": round(val_report.qubo_energy, 6),
+                "ising_energy": round(val_report.ising_energy, 6),
+                "energy_difference": round(val_report.energy_difference, 10),
+                "energy_equivalence_valid": val_report.energy_equivalence_verified,
+                "optimality_gap": round(val_report.optimality_gap, 6) if val_report.optimality_gap is not None else 0.0,
+                "constraints_evaluated": [c.model_dump() for c in val_report.constraints_evaluated],
+            },
+        )
+
+    @staticmethod
+    def _decode_bitstring(
+        full_bitstring: str,
+        parcels: List[CandidateParcelInput],
+        budget_crore: float,
+        incompat_pairs: List[Tuple[int, int]],
+    ) -> PortfolioDecodedResult:
+        n = len(parcels)
+        selected_parcels: List[SelectedParcelDetail] = []
+        selected_indices: List[int] = []
+
+        total_cost = 0.0
+        total_return = 0.0
+
+        for i in range(min(n, len(full_bitstring))):
+            bit = int(full_bitstring[i])
+            if bit == 1:
+                p = parcels[i]
+                roi = ((p.expected_return_crore - p.cost_crore) / p.cost_crore) * 100.0 if p.cost_crore > 0 else 0.0
+                selected_parcels.append(
+                    SelectedParcelDetail(
+                        id=p.id,
+                        name=p.name,
+                        cost_crore=p.cost_crore,
+                        expected_return_crore=p.expected_return_crore,
+                        roi_percent=round(roi, 2),
+                        zone_type=p.zone_type or "Commercial",
+                    )
+                )
+                selected_indices.append(i)
+                total_cost += p.cost_crore
+                total_return += p.expected_return_crore
+
+        net_profit = total_return - total_cost
+        overall_roi = (net_profit / total_cost * 100.0) if total_cost > 0 else 0.0
+        budget_utilization = (total_cost / budget_crore * 100.0) if budget_crore > 0 else 0.0
+
+        violations: List[str] = []
+        is_budget_feas = total_cost <= budget_crore + 1e-6
+        if not is_budget_feas:
+            violations.append(f"Budget exceeded by ₹{total_cost - budget_crore:.2f} Cr")
+
+        is_incompat_feas = True
+        for a_idx, b_idx in incompat_pairs:
+            if a_idx in selected_indices and b_idx in selected_indices:
+                is_incompat_feas = False
+                p_a = parcels[a_idx].name
+                p_b = parcels[b_idx].name
+                violations.append(f"Incompatible pair selected: '{p_a}' and '{p_b}'")
+
+        return PortfolioDecodedResult(
+            selected_parcels=selected_parcels,
+            selected_indices=selected_indices,
+            total_cost_crore=round(total_cost, 2),
+            total_expected_return_crore=round(total_return, 2),
+            net_profit_crore=round(net_profit, 2),
+            roi_percent=round(overall_roi, 2),
+            budget_crore=round(budget_crore, 2),
+            budget_utilized_percent=round(budget_utilization, 2),
+            is_budget_feasible=is_budget_feas,
+            is_incompatibility_feasible=is_incompat_feas,
+            violations=violations,
+        )

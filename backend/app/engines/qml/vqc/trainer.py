@@ -112,16 +112,17 @@ class VQCTrainer:
             return total_grad
 
         # ── Optimization Loop Dispatch ─────────────────────────────────────
-        if opt_name in ("COBYLA", "NELDER-MEAD"):
+        if opt_name == "COBYLA":
             iteration_counter = 0
 
-            def callback(intermediate_weights: np.ndarray):
+            def cobyla_callback(intermediate_weights: Any):
                 nonlocal iteration_counter, best_loss, best_weights, patience_counter
                 iteration_counter += 1
                 step_t0 = time.perf_counter()
+                weights_arr = intermediate_weights.x if hasattr(intermediate_weights, "x") else np.asarray(intermediate_weights, dtype=float)
 
                 # Train metrics
-                _, tr_p1 = self.model.forward_batch(X_tr, params=intermediate_weights)
+                _, tr_p1 = self.model.forward_batch(X_tr, params=weights_arr)
                 tr_loss = self.loss_fn.compute(y_tr, tr_p1)
                 tr_acc = float(np.mean((tr_p1 >= 0.5).astype(int) == y_tr))
 
@@ -129,7 +130,7 @@ class VQCTrainer:
                 val_loss = None
                 val_acc = None
                 if has_val:
-                    _, v_p1 = self.model.forward_batch(X_v, params=intermediate_weights)
+                    _, v_p1 = self.model.forward_batch(X_v, params=weights_arr)
                     val_loss = self.loss_fn.compute(y_v, v_p1)
                     val_acc = float(np.mean((v_p1 >= 0.5).astype(int) == y_v))
                     current_metric = val_loss
@@ -150,7 +151,7 @@ class VQCTrainer:
 
                 if current_metric < best_loss - self.config.tolerance:
                     best_loss = current_metric
-                    best_weights = intermediate_weights.copy()
+                    best_weights = weights_arr.copy()
                     patience_counter = 0
                 else:
                     patience_counter += 1
@@ -159,10 +160,66 @@ class VQCTrainer:
                 fun=objective,
                 x0=current_weights,
                 method="COBYLA",
-                callback=callback,
+                callback=cobyla_callback,
+                tol=self.config.tolerance,
                 options={
                     "maxiter": self.config.max_iter,
-                    "tol": self.config.tolerance,
+                },
+            )
+            final_weights = best_weights if best_loss < float("inf") else opt_res.x
+
+        elif opt_name in ("NELDER-MEAD", "NELDER_MEAD", "SIMPLEX"):
+            iteration_counter = 0
+
+            def nm_callback(intermediate_weights: Any):
+                nonlocal iteration_counter, best_loss, best_weights, patience_counter
+                iteration_counter += 1
+                step_t0 = time.perf_counter()
+                weights_arr = intermediate_weights.x if hasattr(intermediate_weights, "x") else np.asarray(intermediate_weights, dtype=float)
+
+                # Train metrics
+                _, tr_p1 = self.model.forward_batch(X_tr, params=weights_arr)
+                tr_loss = self.loss_fn.compute(y_tr, tr_p1)
+                tr_acc = float(np.mean((tr_p1 >= 0.5).astype(int) == y_tr))
+
+                # Val metrics
+                val_loss = None
+                val_acc = None
+                if has_val:
+                    _, v_p1 = self.model.forward_batch(X_v, params=weights_arr)
+                    val_loss = self.loss_fn.compute(y_v, v_p1)
+                    val_acc = float(np.mean((v_p1 >= 0.5).astype(int) == y_v))
+                    current_metric = val_loss
+                else:
+                    current_metric = tr_loss
+
+                step_time = (time.perf_counter() - step_t0) * 1000.0
+
+                record = {
+                    "iteration": iteration_counter,
+                    "train_loss": round(tr_loss, 5),
+                    "val_loss": round(val_loss, 5) if val_loss is not None else None,
+                    "train_accuracy": round(tr_acc, 4),
+                    "val_accuracy": round(val_acc, 4) if val_acc is not None else None,
+                    "step_time_ms": round(step_time, 2),
+                }
+                history.append(record)
+
+                if current_metric < best_loss - self.config.tolerance:
+                    best_loss = current_metric
+                    best_weights = weights_arr.copy()
+                    patience_counter = 0
+                else:
+                    patience_counter += 1
+
+            opt_res = minimize(
+                fun=objective,
+                x0=current_weights,
+                method="Nelder-Mead",
+                callback=nm_callback,
+                tol=self.config.tolerance,
+                options={
+                    "maxiter": self.config.max_iter,
                 },
             )
             final_weights = best_weights if best_loss < float("inf") else opt_res.x
@@ -170,17 +227,18 @@ class VQCTrainer:
         elif opt_name in ("L-BFGS-B", "BFGS"):
             iteration_counter = 0
 
-            def lbfgs_callback(intermediate_weights: np.ndarray):
+            def lbfgs_callback(intermediate_weights: Any):
                 nonlocal iteration_counter, best_loss, best_weights
                 iteration_counter += 1
-                _, tr_p1 = self.model.forward_batch(X_tr, params=intermediate_weights)
+                weights_arr = intermediate_weights.x if hasattr(intermediate_weights, "x") else np.asarray(intermediate_weights, dtype=float)
+                _, tr_p1 = self.model.forward_batch(X_tr, params=weights_arr)
                 tr_loss = self.loss_fn.compute(y_tr, tr_p1)
                 tr_acc = float(np.mean((tr_p1 >= 0.5).astype(int) == y_tr))
 
                 val_loss = None
                 val_acc = None
                 if has_val:
-                    _, v_p1 = self.model.forward_batch(X_v, params=intermediate_weights)
+                    _, v_p1 = self.model.forward_batch(X_v, params=weights_arr)
                     val_loss = self.loss_fn.compute(y_v, v_p1)
                     val_acc = float(np.mean((v_p1 >= 0.5).astype(int) == y_v))
 
@@ -193,7 +251,7 @@ class VQCTrainer:
                 })
                 if tr_loss < best_loss:
                     best_loss = tr_loss
-                    best_weights = intermediate_weights.copy()
+                    best_weights = weights_arr.copy()
 
             opt_res = minimize(
                 fun=objective,
@@ -202,7 +260,7 @@ class VQCTrainer:
                 jac=gradient,
                 callback=lbfgs_callback,
                 options={
-                    "maxiter": min(self.config.max_iter, 25),
+                    "maxiter": self.config.max_iter,
                     "ftol": self.config.tolerance,
                 },
             )
@@ -293,3 +351,4 @@ class VQCTrainer:
             quantum_evaluations=self.quantum_evaluations,
             history=history,
         )
+

@@ -29,6 +29,10 @@ class MILPSolution:
     solver_name: str = "SciPy HiGHS (Branch and Bound)"
     extra_metadata: Dict[str, Any] = field(default_factory=dict)
 
+    @property
+    def optimal_energy(self) -> float:
+        return self.objective_value
+
 
 class HiGHSMILPSolver:
     """
@@ -137,6 +141,10 @@ class HiGHSMILPSolver:
                 solve_time_ms=elapsed_ms,
                 extra_metadata={"exception": str(e)}
             )
+
+    def solve(self, qubo: QUBOModel) -> MILPSolution:
+        """Alias for solve_qubo to match standard Solver interface."""
+        return self.solve_qubo(qubo)
 
     def solve_qubo(self, qubo: QUBOModel) -> MILPSolution:
         """

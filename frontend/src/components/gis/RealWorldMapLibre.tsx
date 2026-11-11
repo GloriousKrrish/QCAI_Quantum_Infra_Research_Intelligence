@@ -37,6 +37,13 @@ import {
   searchMapLocalities,
   importUserGeoJSON,
 } from "../../lib/api";
+import {
+  BASEMAP_PROVIDERS,
+  DEFAULT_BASEMAP_STYLE,
+  DEFAULT_BASEMAP_ID,
+  PUNE_COORDINATES,
+  getBasemapStyle,
+} from "../../lib/mapConfig";
 
 export interface SelectedFeatureInfo {
   feature_id: string;
@@ -58,58 +65,7 @@ interface RealWorldMapLibreProps {
   className?: string;
 }
 
-// Porcelain Light Carto Positron Raster Style Specification
-const CARTO_POSITRON_STYLE: maplibregl.StyleSpecification = {
-  version: 8,
-  sources: {
-    "carto-positron": {
-      type: "raster",
-      tiles: [
-        "https://a.basemaps.cartocdn.com/light_all/{z}/{x}/{y}.png",
-        "https://b.basemaps.cartocdn.com/light_all/{z}/{x}/{y}.png",
-        "https://c.basemaps.cartocdn.com/light_all/{z}/{x}/{y}.png",
-        "https://d.basemaps.cartocdn.com/light_all/{z}/{x}/{y}.png",
-      ],
-      tileSize: 256,
-      attribution:
-        '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank">OpenStreetMap</a> contributors, &copy; <a href="https://carto.com/attributions" target="_blank">CARTO</a>',
-      maxzoom: 19,
-    },
-  },
-  layers: [
-    {
-      id: "carto-tiles",
-      type: "raster",
-      source: "carto-positron",
-      minzoom: 0,
-      maxzoom: 19,
-    },
-  ],
-};
-
-const OSM_STANDARD_STYLE: maplibregl.StyleSpecification = {
-  version: 8,
-  sources: {
-    "osm-standard": {
-      type: "raster",
-      tiles: ["https://tile.openstreetmap.org/{z}/{x}/{y}.png"],
-      tileSize: 256,
-      attribution:
-        '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank">OpenStreetMap</a> contributors (ODbL 1.0)',
-      maxzoom: 19,
-    },
-  },
-  layers: [
-    {
-      id: "osm-tiles",
-      type: "raster",
-      source: "osm-standard",
-      minzoom: 0,
-      maxzoom: 19,
-    },
-  ],
-};
-
+// Porcelain Light Carto Positron Raster Style Specification replaced by OpenFreeMap Liberty Vector Style
 export default function RealWorldMapLibre({
   parcels,
   selectedParcelId,
@@ -121,10 +77,12 @@ export default function RealWorldMapLibre({
 }: RealWorldMapLibreProps) {
   const mapContainerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
+  const setupCustomLayersRef = useRef<((m: maplibregl.Map) => Promise<void>) | undefined>(undefined);
 
   // View & Mode States
   const [is3DMode, setIs3DMode] = useState<boolean>(true);
-  const [basemapStyle, setBasemapStyle] = useState<"carto" | "osm">("carto");
+  const [basemapStyle, setBasemapStyle] = useState<string>(DEFAULT_BASEMAP_ID);
+  const [basemapError, setBasemapError] = useState<string | null>(null);
   const [heightMode, setHeightMode] = useState<"verified" | "2d" | "illustrative">("verified");
 
   // Layer Visibility
@@ -161,38 +119,39 @@ export default function RealWorldMapLibre({
 
     const map = new maplibregl.Map({
       container: mapContainerRef.current,
-      style: CARTO_POSITRON_STYLE,
-      center: [73.805, 18.56], // Centered between Hinjewadi and Central Pune
-      zoom: 11.4,
-      pitch: 52, // Initial 3D tilt
-      bearing: -15,
-      maxPitch: 70,
-      attributionControl: false, // Custom attribution rendered cleanly
+      style: DEFAULT_BASEMAP_STYLE,
+      center: PUNE_COORDINATES.center,
+      zoom: PUNE_COORDINATES.defaultZoom,
+      pitch: PUNE_COORDINATES.defaultPitch,
+      bearing: PUNE_COORDINATES.defaultBearing,
+      maxPitch: PUNE_COORDINATES.maxPitch,
+      attributionControl: false, // Custom attribution rendered cleanly in bottom bar
     });
 
     // Add Navigation and Scale controls
     map.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), "bottom-right");
     map.addControl(new maplibregl.ScaleControl({ unit: "metric" }), "bottom-left");
 
-    map.on("load", async () => {
+    // Modular loader for custom spatial layers and parcel models
+    const setupCustomLayers = async (m: maplibregl.Map) => {
       // 1. Load Real Buildings GeoJSON Source
       try {
         const buildingsData = await getMapBuildings();
-        if (map.getSource("pune-buildings")) {
-          (map.getSource("pune-buildings") as maplibregl.GeoJSONSource).setData(buildingsData as any);
+        if (m.getSource("pune-buildings")) {
+          (m.getSource("pune-buildings") as maplibregl.GeoJSONSource).setData(buildingsData as any);
         } else {
-          map.addSource("pune-buildings", {
+          m.addSource("pune-buildings", {
             type: "geojson",
             data: buildingsData as any,
             generateId: true,
           });
 
           // 3D Extrusion Layer
-          map.addLayer({
+          m.addLayer({
             id: "pune-buildings-extrusion",
             type: "fill-extrusion",
             source: "pune-buildings",
-            layout: { visibility: "visible" },
+            layout: { visibility: showBuildings ? "visible" : "none" },
             paint: {
               "fill-extrusion-color": [
                 "case",
@@ -220,11 +179,11 @@ export default function RealWorldMapLibre({
           });
 
           // 2D Footprint Fill Layer (Used when 3D pitch is 0 or flat mode)
-          map.addLayer({
+          m.addLayer({
             id: "pune-buildings-2d",
             type: "fill",
             source: "pune-buildings",
-            layout: { visibility: "none" },
+            layout: { visibility: !is3DMode && showBuildings ? "visible" : "none" },
             paint: {
               "fill-color": "#3b82f6",
               "fill-opacity": 0.4,
@@ -232,10 +191,11 @@ export default function RealWorldMapLibre({
           });
 
           // Building Outlines
-          map.addLayer({
+          m.addLayer({
             id: "pune-buildings-lines",
             type: "line",
             source: "pune-buildings",
+            layout: { visibility: showBuildings ? "visible" : "none" },
             paint: {
               "line-color": "#1e40af",
               "line-width": 1.2,
@@ -249,26 +209,28 @@ export default function RealWorldMapLibre({
       // 2. Load Administrative Boundaries
       try {
         const boundsData = await getGeospatialBoundaries();
-        if (!map.getSource("admin-boundaries")) {
-          map.addSource("admin-boundaries", {
+        if (!m.getSource("admin-boundaries")) {
+          m.addSource("admin-boundaries", {
             type: "geojson",
             data: boundsData as any,
           });
 
-          map.addLayer({
+          m.addLayer({
             id: "admin-boundaries-fill",
             type: "fill",
             source: "admin-boundaries",
+            layout: { visibility: showBoundaries ? "visible" : "none" },
             paint: {
               "fill-color": "#3b82f6",
               "fill-opacity": 0.05,
             },
           });
 
-          map.addLayer({
+          m.addLayer({
             id: "admin-boundaries-line",
             type: "line",
             source: "admin-boundaries",
+            layout: { visibility: showBoundaries ? "visible" : "none" },
             paint: {
               "line-color": "#2563eb",
               "line-width": 2,
@@ -285,16 +247,17 @@ export default function RealWorldMapLibre({
         const infraData = await getGeospatialInfrastructure();
 
         // Corridors
-        if (!map.getSource("infra-corridors")) {
-          map.addSource("infra-corridors", {
+        if (!m.getSource("infra-corridors")) {
+          m.addSource("infra-corridors", {
             type: "geojson",
             data: infraData.corridors as any,
           });
 
-          map.addLayer({
+          m.addLayer({
             id: "infra-corridors-line",
             type: "line",
             source: "infra-corridors",
+            layout: { visibility: showCorridors ? "visible" : "none" },
             paint: {
               "line-color": "#dc2626",
               "line-width": 3,
@@ -303,16 +266,17 @@ export default function RealWorldMapLibre({
         }
 
         // Water Bodies & Rivers
-        if (!map.getSource("water-rivers")) {
-          map.addSource("water-rivers", {
+        if (!m.getSource("water-rivers")) {
+          m.addSource("water-rivers", {
             type: "geojson",
             data: infraData.water_bodies as any,
           });
 
-          map.addLayer({
+          m.addLayer({
             id: "water-rivers-line",
             type: "line",
             source: "water-rivers",
+            layout: { visibility: showWater ? "visible" : "none" },
             paint: {
               "line-color": "#0284c7",
               "line-width": 3.5,
@@ -321,28 +285,28 @@ export default function RealWorldMapLibre({
         }
 
         // Planning Zones
-        if (!map.getSource("planning-zones")) {
-          map.addSource("planning-zones", {
+        if (!m.getSource("planning-zones")) {
+          m.addSource("planning-zones", {
             type: "geojson",
             data: infraData.planning_zones as any,
           });
 
-          map.addLayer({
+          m.addLayer({
             id: "planning-zones-fill",
             type: "fill",
             source: "planning-zones",
-            layout: { visibility: "none" },
+            layout: { visibility: showZones ? "visible" : "none" },
             paint: {
               "fill-color": "#f59e0b",
               "fill-opacity": 0.15,
             },
           });
 
-          map.addLayer({
+          m.addLayer({
             id: "planning-zones-line",
             type: "line",
             source: "planning-zones",
-            layout: { visibility: "none" },
+            layout: { visibility: showZones ? "visible" : "none" },
             paint: {
               "line-color": "#d97706",
               "line-width": 1.5,
@@ -355,7 +319,22 @@ export default function RealWorldMapLibre({
       }
 
       // 4. Load Real Estate Candidate Parcels Source
-      renderParcelFeatures(map, parcels, winningParcels, selectedParcelId);
+      renderParcelFeatures(m, parcels, winningParcels, selectedParcelId);
+    };
+
+    setupCustomLayersRef.current = setupCustomLayers;
+
+    map.on("load", async () => {
+      await setupCustomLayers(map);
+    });
+
+    map.on("error", (e) => {
+      // Graceful error handler for network/tile issues
+      const msg = e.error?.message?.toLowerCase() || "";
+      if (msg.includes("failed to fetch") || msg.includes("403") || msg.includes("404") || msg.includes("network")) {
+        console.warn("[MapLibre] Basemap tile network notification:", e.error);
+        setBasemapError("Basemap tiles temporarily unreachable. Spatial layers and parcel models remain active.");
+      }
     });
 
     // ───────────────────────────────────────────────────────────────────────
@@ -613,6 +592,19 @@ export default function RealWorldMapLibre({
       if (map.getLayer(id)) {
         map.setLayoutProperty(id, "visibility", nextVal ? "visible" : "none");
       }
+    });
+  };
+
+  // 4b. Basemap switcher
+  const handleBasemapChange = (providerId: string) => {
+    setBasemapStyle(providerId);
+    setBasemapError(null);
+    const map = mapRef.current;
+    if (!map) return;
+    const styleSpec = getBasemapStyle(providerId);
+    map.setStyle(styleSpec);
+    map.once("style.load", () => {
+      setupCustomLayersRef.current?.(map);
     });
   };
 
@@ -926,6 +918,36 @@ export default function RealWorldMapLibre({
                     className="accent-blue-600 cursor-pointer"
                   />
                 </label>
+
+                {/* Basemap Provider Switcher */}
+                <div className="pt-2 border-t border-slate-100">
+                  <div className="flex items-center justify-between mb-1.5 px-2">
+                    <span className="font-semibold text-slate-700 text-[11px] uppercase tracking-wider">
+                      Basemap Provider
+                    </span>
+                    <span className="text-[10px] text-emerald-600 font-medium">Free / Zero Key</span>
+                  </div>
+                  <div className="grid grid-cols-1 gap-1">
+                    {Object.values(BASEMAP_PROVIDERS).map((p) => (
+                      <button
+                        key={p.id}
+                        onClick={() => handleBasemapChange(p.id)}
+                        className={`flex items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-xs transition-all ${
+                          basemapStyle === p.id
+                            ? "bg-blue-600 text-white font-semibold shadow-xs"
+                            : "bg-slate-50 text-slate-700 hover:bg-slate-100"
+                        }`}
+                      >
+                        <span>{p.name}</span>
+                        <span className={`text-[10px] uppercase font-mono px-1 rounded ${
+                          basemapStyle === p.id ? "bg-blue-700 text-blue-100" : "bg-slate-200 text-slate-600"
+                        }`}>
+                          {p.type}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
               </div>
             )}
           </div>
@@ -942,12 +964,38 @@ export default function RealWorldMapLibre({
         </div>
       </div>
 
+      {/* Basemap Fallback Error Notice */}
+      {basemapError && (
+        <div className="absolute top-16 left-4 right-4 z-20 flex items-center justify-between rounded-xl bg-amber-50 border border-amber-200 px-3.5 py-2 text-xs text-amber-800 shadow-md backdrop-blur-md">
+          <div className="flex items-center gap-2">
+            <AlertTriangle className="h-4 w-4 shrink-0 text-amber-600" />
+            <span>{basemapError}</span>
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              onClick={() => handleBasemapChange("osm_standard")}
+              className="text-[11px] font-semibold text-amber-700 underline hover:text-amber-900"
+            >
+              Use OSM Fallback
+            </button>
+            <button
+              onClick={() => setBasemapError(null)}
+              className="text-amber-500 hover:text-amber-700 p-0.5"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* ── Main MapLibre WebGL Canvas Container ───────────────────────── */}
       <div ref={mapContainerRef} className="h-full w-full" />
 
       {/* ── Bottom Floating Attribution & Provenance Bar ────────────────── */}
       <div className="absolute bottom-2 left-2 z-10 hidden sm:flex items-center gap-2 rounded-lg bg-white/90 px-2.5 py-1 text-[10px] text-slate-600 shadow-xs border border-slate-200 backdrop-blur-xs">
         <span className="font-semibold text-slate-800">MapLibre GL</span>
+        <span>•</span>
+        <span className="font-semibold text-blue-700">OpenFreeMap</span>
         <span>•</span>
         <span>© OpenStreetMap contributors</span>
         <span>•</span>

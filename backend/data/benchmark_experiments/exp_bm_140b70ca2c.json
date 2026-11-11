@@ -1,0 +1,25 @@
+{
+  "benchmark_type": "algorithm_comparison",
+  "problem_type": "max_cut",
+  "num_variables": 4,
+  "best_solver": "SciPy HiGHS MILP",
+  "results": [
+    {
+      "solver_name": "Exact Brute Force",
+      "category": "Classical",
+      "energy": -15.1,
+      "runtime_ms": 1.2,
+      "is_feasible": true
+    },
+    {
+      "solver_name": "QAOA (p=1)",
+      "category": "Quantum (Aer)",
+      "energy": -14.8,
+      "runtime_ms": 25.4,
+      "is_feasible": true
+    }
+  ],
+  "experiment_id": "exp_bm_140b70ca2c",
+  "saved_at": "2026-11-11T03:38:11Z",
+  "reproducibility_hash": "e4406b80eb58ddf56d48d8310cb19f4044d5675e63d006d0d71e953176a14125"
+}

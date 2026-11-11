@@ -86,3 +86,4 @@ class VQCConfig:
             "measurement": self.measurement.to_dict(),
             "training": self.training.to_dict(),
         }
+

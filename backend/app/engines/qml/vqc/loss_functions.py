@@ -76,3 +76,4 @@ def get_loss_function(name: str) -> BaseLossFunction:
         return MeanSquaredErrorLoss()
     else:
         return BinaryCrossEntropyLoss()
+

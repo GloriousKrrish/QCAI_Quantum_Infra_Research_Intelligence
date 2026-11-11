@@ -86,3 +86,4 @@ class VQCExperimentRegistry:
     @classmethod
     def clear(cls) -> None:
         cls._STORE.clear()
+
