@@ -34,7 +34,7 @@ export type ResearchLabSection =
   | "notebook";
 
 interface QuantumResearchLabWorkspaceProps {
-  onNavigateToStudio?: (presetId?: string, depthP?: number) => void;
+  onNavigateToStudio?: (presetId?: string, depthP?: number, studioParams?: any) => void;
 }
 
 export default function QuantumResearchLabWorkspace({ onNavigateToStudio }: QuantumResearchLabWorkspaceProps) {

@@ -689,7 +689,32 @@ class QuantumExecutionStudioEngine:
 
         # ── STAGE 1: Problem Definition & Objective Modeling ──────────────────
         st1_start = time.perf_counter()
-        if req.problem_type == "industry_preset":
+        is_circuit_experiment = (req.problem_type == "circuit_experiment") or bool(req.custom_circuit_ops)
+        if is_circuit_experiment:
+            if not req.custom_circuit_ops:
+                raise ValueError("Circuit experiment requires 'custom_circuit_ops' list.")
+            ops = req.custom_circuit_ops
+            max_target = 0
+            for op in ops:
+                for t in op.get("targets", []):
+                    max_target = max(max_target, int(t))
+                for c in op.get("controls", []):
+                    max_target = max(max_target, int(c))
+            n_qubits = max(1, max_target + 1)
+            if req.num_qubits and req.num_qubits > n_qubits:
+                n_qubits = req.num_qubits
+            if n_qubits > 12:
+                raise ValueError(f"Circuit requires {n_qubits} qubits, exceeding maximum 12 qubits supported.")
+
+            from backend.app.engines.quantum_core.research_lab_engine import QuantumResearchLabEngine
+            qc_param = QuantumResearchLabEngine.build_circuit_from_ops(n_qubits, req.num_clbits or n_qubits, ops)
+            var_names = [f"q_{i}" for i in range(n_qubits)]
+            Q = np.zeros((n_qubits, n_qubits), dtype=np.float64)
+            qubo = QUBOModel(matrix=Q, variable_names=var_names)
+            problem_name = "Imported Quantum Research Circuit"
+            domain_label = "Quantum Research Lab Bridge"
+            biz_data = {"imported_operations": len(ops), "qubits": n_qubits}
+        elif req.problem_type == "industry_preset":
             preset_id = req.preset_id or "pune_land_portfolio"
             qubo, var_names, biz_data = cls.compile_preset_to_qubo(preset_id, req.model_dump())
             problem_name = f"Industry: {preset_id.replace('_', ' ').title()}"
@@ -744,19 +769,33 @@ class QuantumExecutionStudioEngine:
         # ── STAGE 3: Quantum Circuit Construction ─────────────────────────────
         st3_start = time.perf_counter()
         p = req.qaoa_depth_p
-        builder = QAOACircuitBuilder(ising, depth_p=p)
-        qc_param, param_g, param_b = builder.build_parameterized_circuit()
-        st3_ms = round((time.perf_counter() - st3_start) * 1000.0, 2)
-        stages.append(
-            ExecutionStageRecord(
-                stage_id=3,
-                name="Parametric Quantum Circuit Synthesis",
-                description=f"Synthesized depth-p={p} QAOA ansatz with {qc_param.num_parameters} variational parameters (γ, β).",
-                status="COMPLETED",
-                elapsed_ms=st3_ms,
-                timestamp=now_iso,
+        if is_circuit_experiment:
+            st3_ms = round((time.perf_counter() - st3_start) * 1000.0, 2)
+            stages.append(
+                ExecutionStageRecord(
+                    stage_id=3,
+                    name="Research Lab Circuit Ingestion",
+                    description=f"Ingested {n_qubits}-qubit circuit with {len(ops)} gate operations from Research Laboratory.",
+                    status="COMPLETED",
+                    elapsed_ms=st3_ms,
+                    timestamp=now_iso,
+                )
             )
-        )
+        else:
+            p = req.qaoa_depth_p
+            builder = QAOACircuitBuilder(ising, depth_p=p)
+            qc_param, param_g, param_b = builder.build_parameterized_circuit()
+            st3_ms = round((time.perf_counter() - st3_start) * 1000.0, 2)
+            stages.append(
+                ExecutionStageRecord(
+                    stage_id=3,
+                    name="Parametric Quantum Circuit Synthesis",
+                    description=f"Synthesized depth-p={p} QAOA ansatz with {qc_param.num_parameters} variational parameters (γ, β).",
+                    status="COMPLETED",
+                    elapsed_ms=st3_ms,
+                    timestamp=now_iso,
+                )
+            )
 
         # ── STAGE 4: Transpilation to Target Basis ───────────────────────────
         st4_start = time.perf_counter()
@@ -779,100 +818,136 @@ class QuantumExecutionStudioEngine:
         # ── STAGE 5: Classical-Quantum Hybrid Optimization Loop ───────────────
         st5_start = time.perf_counter()
         backend_sim = AerSimulator(seed_simulator=req.seed)
-
-        init_g, init_b = QAOAParameterInitializer.get_initial_parameters(
-            depth_p=p,
-            strategy=ParameterStrategy.LINEAR_RAMP,
-            seed=req.seed,
-        )
-        x0 = np.array(init_g + init_b, dtype=np.float64)
-
-        optimizer_history: List[OptimizerIterationStep] = []
-        best_so_far = [float("inf")]
-        feval_count = [0]
-
-        def cost_fn(params: np.ndarray) -> float:
-            feval_count[0] += 1
-            iter_t0 = time.perf_counter()
-            cur_g = params[:p]
-            cur_b = params[p:]
-
-            if n_qubits <= 12:
-                bound_qc = builder.build_bound_circuit(cur_g, cur_b, with_measurements=False)
-                sv = Statevector.from_instruction(bound_qc)
-                probs = sv.probabilities_dict()
-                energy = 0.0
-                for bstr, prob in probs.items():
-                    clean_bstr = bstr[::-1]
-                    energy += prob * qubo.evaluate_energy(clean_bstr)
-            else:
-                meas_qc = builder.build_bound_circuit(cur_g, cur_b, with_measurements=True)
-                job = backend_sim.run(meas_qc, shots=min(1024, req.shots))
-                counts = job.result().get_counts()
-                total = sum(counts.values()) or 1
-                energy = 0.0
-                for bstr, cnt in counts.items():
-                    clean_bstr = bstr[::-1]
-                    energy += (cnt / total) * qubo.evaluate_energy(clean_bstr)
-
-            if energy < best_so_far[0]:
-                best_so_far[0] = energy
-
-            iter_ms = round((time.perf_counter() - iter_t0) * 1000.0, 2)
-            param_labels = [f"γ_{i+1}" for i in range(p)] + [f"β_{i+1}" for i in range(p)]
-
-            optimizer_history.append(
-                OptimizerIterationStep(
-                    iteration=feval_count[0],
-                    parameters=[round(float(v), 5) for v in params],
-                    parameter_labels=param_labels,
-                    energy=round(float(energy), 5),
-                    best_energy_so_far=round(float(best_so_far[0]), 5),
-                    runtime_ms=iter_ms,
-                )
-            )
-            return float(energy)
-
-        # Optimize parameters using requested optimizer
-        method = req.optimizer.upper()
+        method = req.optimizer.upper() if req.optimizer else "COBYLA"
         if method not in ["COBYLA", "SLSQP", "NELDER-MEAD", "BFGS"]:
             method = "COBYLA"
         if method == "NELDER-MEAD":
             method = "Nelder-Mead"
 
-        opt_res = minimize(
-            cost_fn,
-            x0,
-            method=method,
-            options={"maxiter": req.maxiter},
-        )
-
-        opt_gammas = opt_res.x[:p].tolist()
-        opt_betas = opt_res.x[p:].tolist()
-        st5_ms = round((time.perf_counter() - st5_start) * 1000.0, 2)
-
-        stages.append(
-            ExecutionStageRecord(
-                stage_id=5,
-                name="Hybrid Classical-Quantum Optimization Loop",
-                description=f"Completed {len(optimizer_history)} iterations via {method}; final energy = {round(opt_res.fun, 4)}.",
-                status="COMPLETED",
-                elapsed_ms=st5_ms,
-                timestamp=now_iso,
+        if is_circuit_experiment:
+            opt_gammas = []
+            opt_betas = []
+            optimizer_history = [
+                OptimizerIterationStep(
+                    iteration=1,
+                    parameters=[],
+                    parameter_labels=[],
+                    energy=0.0,
+                    best_energy_so_far=0.0,
+                    runtime_ms=round((time.perf_counter() - st5_start) * 1000.0, 2),
+                )
+            ]
+            st5_ms = round((time.perf_counter() - st5_start) * 1000.0, 2)
+            stages.append(
+                ExecutionStageRecord(
+                    stage_id=5,
+                    name="Direct Aer Statevector Simulation",
+                    description=f"Direct statevector evaluation on Qiskit Aer for concrete {n_qubits}-qubit research circuit.",
+                    status="COMPLETED",
+                    elapsed_ms=st5_ms,
+                    timestamp=now_iso,
+                )
             )
-        )
+        else:
+            init_g, init_b = QAOAParameterInitializer.get_initial_parameters(
+                depth_p=p,
+                strategy=ParameterStrategy.LINEAR_RAMP,
+                seed=req.seed,
+            )
+            x0 = np.array(init_g + init_b, dtype=np.float64)
+
+            optimizer_history: List[OptimizerIterationStep] = []
+            best_so_far = [float("inf")]
+            feval_count = [0]
+
+            def cost_fn(params: np.ndarray) -> float:
+                feval_count[0] += 1
+                iter_t0 = time.perf_counter()
+                cur_g = params[:p]
+                cur_b = params[p:]
+
+                if n_qubits <= 12:
+                    bound_qc = builder.build_bound_circuit(cur_g, cur_b, with_measurements=False)
+                    sv = Statevector.from_instruction(bound_qc)
+                    probs = sv.probabilities_dict()
+                    energy = 0.0
+                    for bstr, prob in probs.items():
+                        clean_bstr = bstr[::-1]
+                        energy += prob * qubo.evaluate_energy(clean_bstr)
+                else:
+                    meas_qc = builder.build_bound_circuit(cur_g, cur_b, with_measurements=True)
+                    job = backend_sim.run(meas_qc, shots=min(1024, req.shots))
+                    counts = job.result().get_counts()
+                    total = sum(counts.values()) or 1
+                    energy = 0.0
+                    for bstr, cnt in counts.items():
+                        clean_bstr = bstr[::-1]
+                        energy += (cnt / total) * qubo.evaluate_energy(clean_bstr)
+
+                if energy < best_so_far[0]:
+                    best_so_far[0] = energy
+
+                iter_ms = round((time.perf_counter() - iter_t0) * 1000.0, 2)
+                param_labels = [f"γ_{i+1}" for i in range(p)] + [f"β_{i+1}" for i in range(p)]
+
+                optimizer_history.append(
+                    OptimizerIterationStep(
+                        iteration=feval_count[0],
+                        parameters=[round(float(v), 5) for v in params],
+                        parameter_labels=param_labels,
+                        energy=round(float(energy), 5),
+                        best_energy_so_far=round(float(best_so_far[0]), 5),
+                        runtime_ms=iter_ms,
+                    )
+                )
+                return float(energy)
+
+            opt_res = minimize(
+                cost_fn,
+                x0,
+                method=method,
+                options={"maxiter": req.maxiter},
+            )
+
+            opt_gammas = opt_res.x[:p].tolist()
+            opt_betas = opt_res.x[p:].tolist()
+            st5_ms = round((time.perf_counter() - st5_start) * 1000.0, 2)
+
+            stages.append(
+                ExecutionStageRecord(
+                    stage_id=5,
+                    name="Hybrid Classical-Quantum Optimization Loop",
+                    description=f"Completed {len(optimizer_history)} iterations via {method}; final energy = {round(opt_res.fun, 4)}.",
+                    status="COMPLETED",
+                    elapsed_ms=st5_ms,
+                    timestamp=now_iso,
+                )
+            )
 
         # ── STAGE 6: High-Shot Measurement Sampling ───────────────────────────
         st6_start = time.perf_counter()
-        final_bound_qc_meas = builder.build_bound_circuit(opt_gammas, opt_betas, with_measurements=True)
+        if is_circuit_experiment:
+            final_bound_qc_meas = qc_param.copy()
+            has_meas = any(inst.operation.name == "measure" for inst in final_bound_qc_meas.data)
+            if not has_meas:
+                if final_bound_qc_meas.num_clbits == 0:
+                    final_bound_qc_meas.measure_all()
+                else:
+                    for i in range(min(final_bound_qc_meas.num_qubits, final_bound_qc_meas.num_clbits)):
+                        final_bound_qc_meas.measure(i, i)
+        else:
+            final_bound_qc_meas = builder.build_bound_circuit(opt_gammas, opt_betas, with_measurements=True)
+
         final_job = backend_sim.run(final_bound_qc_meas, shots=req.shots)
         raw_counts = final_job.result().get_counts()
 
         # Endianness-corrected measurement decoding
         clean_counts: Dict[str, int] = {}
         for bstr, cnt in raw_counts.items():
-            clean_bstr = bstr[::-1]
-            clean_counts[clean_bstr] = cnt
+            bstr_clean = bstr.replace(" ", "")
+            # Ensure bitstring matches n_qubits
+            clean_bstr = bstr_clean[::-1][:n_qubits]
+            clean_counts[clean_bstr] = clean_counts.get(clean_bstr, 0) + cnt
 
         # Format measurement analysis
         total_shots = sum(clean_counts.values()) or req.shots
@@ -969,7 +1044,12 @@ class QuantumExecutionStudioEngine:
 
         # ── STAGE 7: Quantum State Extraction ─────────────────────────────────
         st7_start = time.perf_counter()
-        final_bound_qc_unitary = builder.build_bound_circuit(opt_gammas, opt_betas, with_measurements=False)
+        if is_circuit_experiment:
+            from backend.app.engines.quantum_core.research_lab_engine import QuantumResearchLabEngine
+            unitary_ops = [op for op in ops if op.get("gate", "").upper() not in ["MEASURE", "BARRIER"]]
+            final_bound_qc_unitary = QuantumResearchLabEngine.build_circuit_from_ops(n_qubits, 0, unitary_ops)
+        else:
+            final_bound_qc_unitary = builder.build_bound_circuit(opt_gammas, opt_betas, with_measurements=False)
         quantum_state = cls.compute_quantum_state(
             qc_unitary=final_bound_qc_unitary,
             max_statevector_qubits=12,
@@ -1033,7 +1113,7 @@ class QuantumExecutionStudioEngine:
             ising_quadratic_terms={f"{k[0]},{k[1]}": round(float(v), 4) for k, v in ising.quadratic_terms.items() if abs(v) > 1e-6},
             ising_offset=round(float(ising.offset), 4),
             pauli_string=pauli_string,
-            expected_energy=round(float(opt_res.fun), 4),
+            expected_energy=round(float(best_measured_e if is_circuit_experiment else opt_res.fun), 4),
             ground_state_energy_exact=ground_state_energy_exact,
             optimality_gap=opt_gap,
             energy_history=[round(h.energy, 4) for h in optimizer_history],
@@ -1041,9 +1121,10 @@ class QuantumExecutionStudioEngine:
 
         # ── Execution Monitor ─────────────────────────────────────────────────
         total_time_ms = round((time.perf_counter() - t0) * 1000.0, 2)
+        exec_algo_label = f"Research Lab Circuit Experiment ({n_qubits} Qubits)" if is_circuit_experiment else f"QAOA (Depth p={p}, {method})"
         execution_monitor = ExecutionMonitorSchema(
             execution_id=execution_id,
-            algorithm=f"QAOA (Depth p={p}, {method})",
+            algorithm=exec_algo_label,
             backend="Qiskit AerSimulator (Classical CPU Simulation)",
             shots=req.shots,
             num_qubits=n_qubits,
@@ -1076,8 +1157,8 @@ class QuantumExecutionStudioEngine:
             problem_name=problem_name,
             experiment_type=f"STUDIO_{req.algorithm}",
             reproducibility_hash=rep_hash,
-            solvers_evaluated=[f"QAOA_p{p}_{method}"],
-            best_solver=f"QAOA_p{p}_{method}",
+            solvers_evaluated=[f"CIRCUIT_{n_qubits}Q" if is_circuit_experiment else f"QAOA_p{p}_{method}"],
+            best_solver=f"CIRCUIT_{n_qubits}Q" if is_circuit_experiment else f"QAOA_p{p}_{method}",
             best_objective=round(float(best_measured_e), 4),
             is_feasible=feasibility_pct > 0.0,
             runtime_total_ms=total_time_ms,

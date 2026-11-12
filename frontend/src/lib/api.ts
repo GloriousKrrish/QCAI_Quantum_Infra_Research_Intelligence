@@ -13,6 +13,22 @@ const api = axios.create({
   },
 });
 
+// Standardized platform error interceptor
+api.interceptors.response.use(
+  (response) => response,
+  (error) => {
+    if (error.response?.data?.error) {
+      const errEnvelope = error.response.data.error;
+      error.platformError = errEnvelope;
+      error.trackingId = errEnvelope.tracking_id;
+      if (errEnvelope.message) {
+        error.message = errEnvelope.message;
+      }
+    }
+    return Promise.reject(error);
+  }
+);
+
 // ═══════════════════════════════════════════════════════════════════════════════
 // TYPE DEFINITIONS (Synchronized with backend/app/models/schemas.py)
 // ═══════════════════════════════════════════════════════════════════════════════
@@ -860,7 +876,7 @@ export function normalizeParcel(raw: Partial<LandParcel> & { id: string | number
     projected_return_pct: ret,
     zone_type: raw.zone_type ?? "mixed",
     data_provenance: raw.data_provenance ?? "Pune Municipal Corporation / IGR Maharashtra Cadastral Baseline",
-    verification_status: raw.verification_status ?? "Cadastral Verified (PMRDA DP 2021-2041)",
+    verification_status: raw.verification_status ?? "PMRDA Centroid Ref (Illustrative Envelope)",
     surrounding_notes: raw.surrounding_notes ?? `${raw.name} corridor in PMRDA planning boundary.`,
 
     // Aliases
@@ -4695,6 +4711,13 @@ export interface DevelopmentScenario {
   validation_status: ScenarioValidationStatus;
   validation_messages: string[];
   is_statutory_compliant: boolean;
+  permissible_fsi?: number;
+  statutory_max_bua_sqm?: number;
+  statutory_max_bua_sqft?: number;
+  fsi_headroom?: number;
+  fsi_headroom_sqft?: number;
+  fsi_consumption_efficiency_pct?: number;
+  statutory_comparison_rationale?: string;
   created_at: string;
   updated_at: string;
   created_by: string;
@@ -5483,6 +5506,7 @@ export async function generateProjectSchedule(request: {
   monsoon_buffer?: boolean;
   task_duration_overrides?: Record<string, number>;
   quality_tier?: string;
+  soil_borehole_report_available?: boolean;
 }): Promise<ComprehensiveProjectPlanResponse> {
   const { data } = await api.post<ComprehensiveProjectPlanResponse>(
     "/development/project/schedule",
@@ -6300,6 +6324,8 @@ export interface QuantumStudioExecutionRequest {
   custom_circuit_ops?: Record<string, any>[];
   custom_qubo_matrix?: Record<string, number>;
   transpile_basis?: string[];
+  num_qubits?: number;
+  num_clbits?: number;
 }
 
 export interface QuantumStudioExecutionResponse {
@@ -6417,6 +6443,28 @@ export async function applyResearchGate(req: {
   return data;
 }
 
+export interface QasmImportRequest {
+  qasm_text: string;
+  format_version?: string;
+}
+
+export interface QasmImportResponse {
+  success: boolean;
+  format_version: string;
+  num_qubits: number;
+  num_clbits: number;
+  operations: ResearchCircuitOperation[];
+  circuit: DeconstructedCircuitSchema & { qasm2?: string; qasm3?: string };
+  warnings: string[];
+}
+
+export async function importResearchQasm(
+  req: QasmImportRequest
+): Promise<QasmImportResponse> {
+  const { data } = await api.post<QasmImportResponse>("/quantum-research/circuits/import-qasm", req);
+  return data;
+}
+
 export async function composeResearchCircuit(
   req: ResearchCircuitComposeRequest
 ): Promise<DeconstructedCircuitSchema & { qasm2?: string; qasm3?: string }> {
@@ -6523,6 +6571,8 @@ export async function fetchNotebookReportMarkdown(
 
 export async function sendCircuitToStudio(req: {
   num_qubits?: number;
+  num_clbits?: number;
+  operations?: ResearchCircuitOperation[];
   qaoa_depth_p?: number;
   preset_id?: string;
 }): Promise<{ status: string; redirect_url: string; studio_params: any; message: string }> {
@@ -6950,6 +7000,241 @@ export async function fetchBenchmarkReportMarkdown(
   const { data } = await api.get<{ experiment_id: string; markdown: string }>(
     `/quantum-benchmark/experiments/${encodeURIComponent(experimentId)}/report`
   );
+  return data;
+}
+
+// ═══════════════════════════════════════════════════════════════════════
+// QUANTUM FACILITY LOCATION & RESOURCE ALLOCATION APIS
+// ═══════════════════════════════════════════════════════════════════════
+
+export interface FacilityLocationCandidateInput {
+  id: string;
+  name: string;
+  lat: number;
+  lng: number;
+  opening_cost: number;
+  capacity?: number;
+}
+
+export interface FacilityLocationDemandInput {
+  id: string;
+  name: string;
+  lat: number;
+  lng: number;
+  demand: number;
+}
+
+export interface QuantumFacilityLocationRequest {
+  problem_name?: string;
+  formulation?: "full_p_median" | "spatial_surrogate";
+  candidate_facilities: FacilityLocationCandidateInput[];
+  demand_points: FacilityLocationDemandInput[];
+  max_facilities_to_open?: number;
+  assignment_cost_multiplier?: number;
+  redundancy_radius_km?: number;
+  capacity_enabled?: boolean;
+  solvers?: string[];
+  qaoa_depth_p?: number;
+  shots?: number;
+  seed?: number;
+}
+
+export interface QuantumFacilityLocationSolverResult {
+  solver: string;
+  solver_type: string;
+  optimal_bitstring: string;
+  selected_facility_ids: string[];
+  selected_facility_names: string[];
+  total_opening_cost: number;
+  total_demand_weighted_distance_km: number;
+  total_transport_cost?: number;
+  total_cost: number;
+  objective_value: number;
+  is_feasible: boolean;
+  cardinality_violation: number;
+  unassigned_demands_count?: number;
+  closed_facility_assignments_count?: number;
+  capacity_violation?: number;
+  runtime_ms: number;
+  approximation_ratio?: number | null;
+  demand_assignments?: Array<any>;
+  facility_utilizations?: Array<any>;
+  hardware_disclaimer: string;
+}
+
+export interface QuantumFacilityLocationResponse {
+  optimization_id: string;
+  problem_name: string;
+  formulation?: string;
+  num_candidates: number;
+  num_demands: number;
+  num_variables?: number;
+  k_facilities: number;
+  reproducibility_hash: string;
+  solvers_evaluated: QuantumFacilityLocationSolverResult[];
+  best_solver: string;
+  best_solution: QuantumFacilityLocationSolverResult;
+  selected_facilities: Array<{
+    id: string;
+    name: string;
+    lat: number;
+    lng: number;
+    opening_cost: number;
+    capacity?: number;
+    status: string;
+  }>;
+  demand_allocations: Array<{
+    demand_id: string;
+    demand_name: string;
+    demand_weight?: number;
+    assigned_facility_id: string;
+    assigned_facility_name: string;
+    distance_km: number;
+    transport_cost?: number;
+    demand_cost?: number;
+    status?: string;
+  }>;
+  facility_utilizations?: Array<{
+    facility_id: string;
+    facility_name: string;
+    is_open: boolean;
+    total_demand_load: number;
+    capacity?: number;
+    utilization_pct?: number;
+    capacity_breached: boolean;
+    assigned_demands_count?: number;
+  }>;
+  objective_breakdown?: {
+    total_opening_cost?: number;
+    total_transport_cost?: number;
+    total_cost?: number;
+    objective_energy?: number;
+    qubo_variables?: number;
+    formulation?: string;
+  };
+  simulation_disclaimer: string;
+  created_at: string;
+  execution_duration_sec: number;
+}
+
+export interface ResourceAllocationTaskInput {
+  id: string;
+  name: string;
+  required_skill: string;
+  duration_hours: number;
+  priority_weight?: number;
+}
+
+export interface ResourceAllocationResourceInput {
+  id: string;
+  name: string;
+  skill: string;
+  hourly_rate: number;
+  capacity_hours: number;
+}
+
+export interface QuantumResourceAllocationRequest {
+  problem_name?: string;
+  tasks: ResourceAllocationTaskInput[];
+  resources: ResourceAllocationResourceInput[];
+  collision_penalty?: number;
+  solvers?: string[];
+  qaoa_depth_p?: number;
+  shots?: number;
+  seed?: number;
+}
+
+export interface QuantumResourceAllocationSolverResult {
+  solver: string;
+  solver_type: string;
+  optimal_bitstring: string;
+  assigned_tasks_count: number;
+  total_cost: number;
+  objective_value: number;
+  is_feasible: boolean;
+  unassigned_tasks_count: number;
+  overallocated_resources_count: number;
+  runtime_ms: number;
+  approximation_ratio?: number | null;
+  hardware_disclaimer: string;
+}
+
+export interface QuantumResourceAllocationResponse {
+  optimization_id: string;
+  problem_name: string;
+  num_tasks: number;
+  num_resources: number;
+  num_variables: number;
+  reproducibility_hash: string;
+  solvers_evaluated: QuantumResourceAllocationSolverResult[];
+  best_solver: string;
+  best_solution: QuantumResourceAllocationSolverResult;
+  task_assignments: Array<{
+    task_id: string;
+    task_name: string;
+    assigned_resource_id: string | null;
+    assigned_resource_name: string;
+    duration_hours: number;
+    hourly_rate: number;
+    task_cost: number;
+    status: string;
+  }>;
+  resource_utilization: Array<{
+    resource_id: string;
+    resource_name: string;
+    skill: string;
+    hours_assigned: number;
+    capacity_hours: number;
+    utilization_pct: number;
+    is_overallocated: boolean;
+  }>;
+  simulation_disclaimer: string;
+  created_at: string;
+  execution_duration_sec: number;
+}
+
+export interface QuantumSolverComparisonRequest {
+  problem_type: string;
+  parameters?: Record<string, any>;
+  qaoa_depth_p?: number;
+  shots?: number;
+  seed?: number;
+}
+
+export async function optimizeQuantumFacilityLocation(
+  payload: QuantumFacilityLocationRequest
+): Promise<QuantumFacilityLocationResponse> {
+  const { data } = await api.post<QuantumFacilityLocationResponse>(
+    "/quantum/optimization/facility-location",
+    payload
+  );
+  return data;
+}
+
+export async function optimizeQuantumResourceAllocation(
+  payload: QuantumResourceAllocationRequest
+): Promise<QuantumResourceAllocationResponse> {
+  const { data } = await api.post<QuantumResourceAllocationResponse>(
+    "/quantum/optimization/resource-allocation",
+    payload
+  );
+  return data;
+}
+
+export async function compareQuantumSolvers(
+  payload: QuantumSolverComparisonRequest
+): Promise<any> {
+  const { data } = await api.post<any>("/quantum/optimization/solver-comparison", payload);
+  return data;
+}
+
+export async function fetchQuantumOptimizationExperiments(limit: number = 50): Promise<any[]> {
+  const { data } = await api.get<any[]>("/quantum/optimization/experiments", { params: { limit } });
+  return data;
+}
+
+export async function fetchQuantumOptimizationExperiment(experimentId: string): Promise<any> {
+  const { data } = await api.get<any>(`/quantum/optimization/experiments/${encodeURIComponent(experimentId)}`);
   return data;
 }
 

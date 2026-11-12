@@ -20,6 +20,11 @@ import {
   Activity,
   BarChart3,
   Grid,
+  RotateCw,
+  X,
+  CheckCircle2,
+  SlidersHorizontal,
+  Upload,
 } from "lucide-react";
 import { cn } from "../../../lib/utils";
 import {
@@ -27,6 +32,7 @@ import {
   executeResearchCircuit,
   fetchStepByStepEvolution,
   sendCircuitToStudio,
+  importResearchQasm,
   type ResearchCircuitOperation,
   type DeconstructedCircuitSchema,
   type QuantumStateSchema,
@@ -36,7 +42,7 @@ import {
 import BlochSphereView from "./BlochSphereView";
 
 interface CircuitComposerSectionProps {
-  onSendToStudio?: (presetId: string, depthP: number) => void;
+  onSendToStudio?: (presetId: string, depthP: number, studioParams?: any) => void;
 }
 
 export default function CircuitComposerSection({ onSendToStudio }: CircuitComposerSectionProps) {
@@ -72,11 +78,23 @@ export default function CircuitComposerSection({ onSendToStudio }: CircuitCompos
   const [studioToast, setStudioToast] = useState<string | null>(null);
   const [matrixViewMode, setMatrixViewMode] = useState<"real" | "imag">("real");
 
+  // QASM Import Modal State
+  const [isImportModalOpen, setIsImportModalOpen] = useState<boolean>(false);
+  const [qasmInputText, setQasmInputText] = useState<string>("");
+  const [qasmFormatVersion, setQasmFormatVersion] = useState<string>("auto");
+  const [importingQasm, setImportingQasm] = useState<boolean>(false);
+  const [importError, setImportError] = useState<string | null>(null);
+
+  // Wire-level gate parameter editor state
+  const [selectedGateIndex, setSelectedGateIndex] = useState<number | null>(null);
+  const [isDirtySinceExecution, setIsDirtySinceExecution] = useState<boolean>(false);
+
   // Helper to commit changes to history
   const commitOperations = (newOps: ResearchCircuitOperation[]) => {
     setHistory((prev) => [...prev, operations]);
     setFuture([]);
     setOperations(newOps);
+    setIsDirtySinceExecution(true);
   };
 
   const handleUndo = () => {
@@ -85,6 +103,7 @@ export default function CircuitComposerSection({ onSendToStudio }: CircuitCompos
     setFuture((prev) => [operations, ...prev]);
     setHistory((prev) => prev.slice(0, prev.length - 1));
     setOperations(previous);
+    setIsDirtySinceExecution(true);
   };
 
   const handleRedo = () => {
@@ -93,6 +112,49 @@ export default function CircuitComposerSection({ onSendToStudio }: CircuitCompos
     setHistory((prev) => [...prev, operations]);
     setFuture((prev) => prev.slice(1));
     setOperations(next);
+    setIsDirtySinceExecution(true);
+  };
+
+  const handleUpdateGateParam = (index: number, newParamRad: number) => {
+    const updated = operations.map((op, i) => {
+      if (i === index) {
+        return {
+          ...op,
+          params: [Number(newParamRad.toFixed(6))],
+        };
+      }
+      return op;
+    });
+    setOperations(updated);
+    setIsDirtySinceExecution(true);
+  };
+
+  const handleImportQasm = async () => {
+    if (!qasmInputText.trim()) {
+      setImportError("Please paste OpenQASM source code.");
+      return;
+    }
+    try {
+      setImportingQasm(true);
+      setImportError(null);
+      const res = await importResearchQasm({
+        qasm_text: qasmInputText,
+        format_version: qasmFormatVersion,
+      });
+
+      commitOperations(res.operations);
+      setNumQubits(res.num_qubits);
+      setNumClbits(res.num_clbits);
+      setCircuitData(res.circuit);
+      setIsImportModalOpen(false);
+      setSelectedGateIndex(null);
+      setIsDirtySinceExecution(true);
+    } catch (err: any) {
+      console.error("QASM import error:", err);
+      setImportError(err.response?.data?.detail || err.message || "Failed to import QASM source.");
+    } finally {
+      setImportingQasm(false);
+    }
   };
 
   // Re-compose circuit whenever operations or qubits change
@@ -144,6 +206,7 @@ export default function CircuitComposerSection({ onSendToStudio }: CircuitCompos
       });
       setStepEvolution(steps);
       setActiveStepIndex(steps.length > 0 ? steps.length - 1 : 0);
+      setIsDirtySinceExecution(false);
     } catch (err: any) {
       console.error("Execution error:", err);
       setErrorMsg(err.response?.data?.detail || err.message || "Failed to execute circuit on Qiskit Aer");
@@ -205,16 +268,18 @@ export default function CircuitComposerSection({ onSendToStudio }: CircuitCompos
     try {
       const res = await sendCircuitToStudio({
         num_qubits: numQubits,
+        num_clbits: numClbits,
+        operations: operations,
         qaoa_depth_p: 2,
-        preset_id: "pune_land_portfolio",
+        preset_id: "custom_circuit",
       });
       setStudioToast(res.message);
       if (onSendToStudio) {
-        onSendToStudio("pune_land_portfolio", 2);
+        onSendToStudio("custom_circuit", 2, res.studio_params);
       }
       setTimeout(() => setStudioToast(null), 4000);
     } catch (err: any) {
-      setErrorMsg("Failed to bridge to studio: " + err.message);
+      setErrorMsg("Failed to bridge to studio: " + (err.response?.data?.detail || err.message));
     }
   };
 
@@ -334,6 +399,17 @@ export default function CircuitComposerSection({ onSendToStudio }: CircuitCompos
             >
               <RotateCcw className="h-4 w-4" />
             </button>
+            <button
+              onClick={() => {
+                setImportError(null);
+                setIsImportModalOpen(true);
+              }}
+              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-blue-500/40 bg-blue-500/10 hover:bg-blue-500/20 text-blue-300 hover:text-white text-xs font-mono font-bold transition-all cursor-pointer ml-1"
+              title="Import OpenQASM 2.0 or 3.0 source text"
+            >
+              <Code className="h-3.5 w-3.5 text-blue-400" />
+              Import QASM
+            </button>
           </div>
         </div>
 
@@ -351,6 +427,13 @@ export default function CircuitComposerSection({ onSendToStudio }: CircuitCompos
                 2-Qubit: <strong className="text-purple-400">{circuitData.two_qubit_gates}</strong>
               </span>
             </div>
+          )}
+
+          {isDirtySinceExecution && (
+            <span className="flex items-center gap-1 text-[11px] font-mono text-amber-400 bg-amber-950/40 border border-amber-800/40 px-2.5 py-1 rounded-lg">
+              <span className="h-1.5 w-1.5 rounded-full bg-amber-400 animate-pulse" />
+              Unexecuted edits
+            </span>
           )}
 
           <button
@@ -372,6 +455,112 @@ export default function CircuitComposerSection({ onSendToStudio }: CircuitCompos
           </button>
         </div>
       </div>
+
+      {/* OpenQASM Import Modal */}
+      {isImportModalOpen && (
+        <div className="rounded-2xl border border-blue-500/40 bg-slate-900/95 p-5 shadow-xl flex flex-col gap-4">
+          <div className="flex items-center justify-between border-b border-slate-800 pb-3">
+            <div className="flex items-center gap-2">
+              <Code className="h-5 w-5 text-blue-400" />
+              <div>
+                <h4 className="font-display text-sm font-bold text-slate-100">
+                  Import OpenQASM Circuit (2.0 & 3.0)
+                </h4>
+                <p className="text-xs text-slate-400">
+                  Paste OpenQASM source code to parse, validate syntax, and reconstruct the interactive circuit.
+                </p>
+              </div>
+            </div>
+            <button
+              onClick={() => setIsImportModalOpen(false)}
+              className="text-slate-400 hover:text-slate-200 p-1 cursor-pointer"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+
+          {importError && (
+            <div className="flex items-start gap-2 rounded-xl border border-rose-800/40 bg-rose-950/20 p-3 text-xs text-rose-300 font-mono">
+              <AlertCircle className="h-4 w-4 shrink-0 text-rose-400 mt-0.5" />
+              <div className="whitespace-pre-wrap">{importError}</div>
+            </div>
+          )}
+
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2 text-xs font-mono">
+              <span className="text-slate-400">QASM Version:</span>
+              <select
+                value={qasmFormatVersion}
+                onChange={(e) => setQasmFormatVersion(e.target.value)}
+                className="rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-1 text-slate-200"
+              >
+                <option value="auto">Auto-Detect (2.0 / 3.0)</option>
+                <option value="2.0">OpenQASM 2.0</option>
+                <option value="3.0">OpenQASM 3.0</option>
+              </select>
+            </div>
+
+            <div className="flex items-center gap-2 text-xs font-mono">
+              <span className="text-slate-500 text-[11px]">Load Sample:</span>
+              <button
+                type="button"
+                onClick={() => {
+                  setQasmInputText(`OPENQASM 2.0;\ninclude "qelib1.inc";\nqreg q[2];\ncreg c[2];\nh q[0];\ncx q[0],q[1];\nmeasure q[0] -> c[0];\nmeasure q[1] -> c[1];`);
+                  setQasmFormatVersion("2.0");
+                }}
+                className="rounded border border-slate-700 bg-slate-800/80 px-2 py-0.5 text-[11px] text-blue-300 hover:bg-slate-700 cursor-pointer"
+              >
+                Bell |Φ⁺⟩ (2.0)
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setQasmInputText(`OPENQASM 3.0;\ninclude "stdgates.inc";\nqubit[3] q;\nbit[3] c;\nh q[0];\ncx q[0], q[1];\ncx q[1], q[2];\nc[0] = measure q[0];\nc[1] = measure q[1];\nc[2] = measure q[2];`);
+                  setQasmFormatVersion("3.0");
+                }}
+                className="rounded border border-slate-700 bg-slate-800/80 px-2 py-0.5 text-[11px] text-purple-300 hover:bg-slate-700 cursor-pointer"
+              >
+                GHZ State (3.0)
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setQasmInputText(`OPENQASM 2.0;\ninclude "qelib1.inc";\nqreg q[3];\ncreg c[3];\nrx(1.570796) q[0];\nry(0.785398) q[1];\nrz(3.141593) q[2];\ncx q[0],q[1];\ncx q[1],q[2];\nmeasure q -> c;`);
+                  setQasmFormatVersion("2.0");
+                }}
+                className="rounded border border-slate-700 bg-slate-800/80 px-2 py-0.5 text-[11px] text-amber-300 hover:bg-slate-700 cursor-pointer"
+              >
+                Rotations Rx/Ry/Rz
+              </button>
+            </div>
+          </div>
+
+          <textarea
+            rows={8}
+            value={qasmInputText}
+            onChange={(e) => setQasmInputText(e.target.value)}
+            placeholder={`OPENQASM 2.0;\ninclude "qelib1.inc";\nqreg q[2];\ncreg c[2];\nh q[0];\ncx q[0],q[1];\nmeasure q -> c;`}
+            className="w-full rounded-xl border border-slate-800 bg-slate-950 p-3 font-mono text-xs text-slate-100 placeholder:text-slate-600 focus:border-blue-500 focus:outline-none"
+          />
+
+          <div className="flex items-center justify-end gap-3">
+            <button
+              onClick={() => setIsImportModalOpen(false)}
+              className="rounded-xl border border-slate-700 bg-slate-800 px-4 py-2 font-display text-xs font-semibold text-slate-300 hover:bg-slate-700 cursor-pointer"
+            >
+              Cancel
+            </button>
+            <button
+              onClick={handleImportQasm}
+              disabled={importingQasm || !qasmInputText.trim()}
+              className="flex items-center gap-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white px-5 py-2 font-display text-xs font-bold shadow-md cursor-pointer disabled:opacity-50"
+            >
+              <Upload className="h-4 w-4" />
+              {importingQasm ? "Validating & Importing..." : "Import & Reconstruct Circuit"}
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Error Banner */}
       {errorMsg && (
@@ -569,18 +758,33 @@ export default function CircuitComposerSection({ onSendToStudio }: CircuitCompos
                   const isBarrier = op.gate.toUpperCase() === "BARRIER";
 
                   if (isTarget) {
+                    const isSelected = selectedGateIndex === opIdx;
+                    const isParam = ["RX", "RY", "RZ", "P", "U", "CP"].includes(op.gate.toUpperCase());
                     return (
                       <div
                         key={opIdx}
+                        onClick={() => {
+                          if (isParam) {
+                            setSelectedGateIndex(isSelected ? null : opIdx);
+                          }
+                        }}
                         className={cn(
-                          "relative z-10 flex h-8 min-w-[36px] px-1.5 items-center justify-center rounded border font-mono text-xs font-bold shadow-sm transition-transform hover:scale-105 cursor-pointer",
-                          getGateBadgeStyle(op.gate)
+                          "relative z-10 flex h-8 min-w-[36px] px-1.5 items-center justify-center rounded border font-mono text-xs font-bold shadow-sm transition-all cursor-pointer",
+                          getGateBadgeStyle(op.gate),
+                          isSelected && "ring-2 ring-amber-400 scale-105 shadow-amber-500/40",
+                          isParam && !isSelected && "hover:ring-1 hover:ring-amber-300/60"
                         )}
-                        title={`Operation #${opIdx}: ${op.gate} on q_${qIdx}`}
+                        title={
+                          isParam
+                            ? `Operation #${opIdx}: ${op.gate} on q_${qIdx} (Click to edit rotation angle)`
+                            : `Operation #${opIdx}: ${op.gate} on q_${qIdx}`
+                        }
                       >
                         {op.gate}
                         {op.params && op.params.length > 0 && (
-                          <span className="text-[9px] ml-0.5 opacity-80">({op.params[0].toFixed(1)})</span>
+                          <span className="text-[9px] ml-0.5 opacity-90 font-mono">
+                            ({op.params[0].toFixed(2)})
+                          </span>
                         )}
                       </div>
                     );
@@ -639,33 +843,176 @@ export default function CircuitComposerSection({ onSendToStudio }: CircuitCompos
             ))}
         </div>
 
+        {/* Wire-Level Interactive Rotation Controls Panel */}
+        {selectedGateIndex !== null &&
+          operations[selectedGateIndex] &&
+          ["RX", "RY", "RZ", "P", "U", "CP"].includes(
+            operations[selectedGateIndex].gate.toUpperCase()
+          ) && (() => {
+            const activeOp = operations[selectedGateIndex];
+            const currentRad = activeOp.params?.[0] ?? 1.5708;
+            const currentDeg = (currentRad * 180) / Math.PI;
+
+            return (
+              <div className="mt-4 pt-4 border-t border-amber-500/30 bg-amber-950/20 rounded-xl p-4 flex flex-col gap-3">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-2">
+                    <SlidersHorizontal className="h-4 w-4 text-amber-400" />
+                    <span className="font-display text-xs font-bold text-amber-200">
+                      Wire-Level Rotation Control: Operation #{selectedGateIndex} ({activeOp.gate} on q_{activeOp.targets.join(",")})
+                    </span>
+                    <span className="text-[10px] font-mono text-amber-400/80 bg-amber-500/10 border border-amber-500/30 px-2 py-0.5 rounded">
+                      Live Parameter Update
+                    </span>
+                  </div>
+                  <button
+                    onClick={() => setSelectedGateIndex(null)}
+                    className="text-slate-400 hover:text-slate-200 p-1 cursor-pointer"
+                    title="Close Rotation Controls"
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-4 items-center">
+                  {/* Radians Input */}
+                  <div className="flex flex-col gap-1">
+                    <label className="text-[11px] font-mono text-slate-400">
+                      Angle in Radians:
+                    </label>
+                    <div className="flex items-center gap-2">
+                      <input
+                        type="number"
+                        step="0.01"
+                        value={Number(currentRad.toFixed(4))}
+                        onChange={(e) => {
+                          const val = parseFloat(e.target.value);
+                          if (!isNaN(val)) handleUpdateGateParam(selectedGateIndex, val);
+                        }}
+                        className="w-full rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-1 text-xs font-mono text-slate-100"
+                      />
+                      <span className="text-xs font-mono text-slate-400">rad</span>
+                    </div>
+                  </div>
+
+                  {/* Degrees Input */}
+                  <div className="flex flex-col gap-1">
+                    <label className="text-[11px] font-mono text-slate-400">
+                      Angle in Degrees:
+                    </label>
+                    <div className="flex items-center gap-2">
+                      <input
+                        type="number"
+                        step="1"
+                        value={Number(currentDeg.toFixed(1))}
+                        onChange={(e) => {
+                          const val = parseFloat(e.target.value);
+                          if (!isNaN(val)) {
+                            handleUpdateGateParam(selectedGateIndex, (val * Math.PI) / 180);
+                          }
+                        }}
+                        className="w-full rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-1 text-xs font-mono text-slate-100"
+                      />
+                      <span className="text-xs font-mono text-slate-400">deg (°)</span>
+                    </div>
+                  </div>
+
+                  {/* Slider Control */}
+                  <div className="flex flex-col gap-1">
+                    <div className="flex justify-between text-[11px] font-mono text-slate-400">
+                      <span>Continuous Scrub:</span>
+                      <span className="text-amber-400 font-bold">{currentRad.toFixed(3)} rad ({currentDeg.toFixed(1)}°)</span>
+                    </div>
+                    <input
+                      type="range"
+                      min="0"
+                      max={2 * Math.PI}
+                      step="0.02"
+                      value={currentRad}
+                      onChange={(e) => {
+                        handleUpdateGateParam(selectedGateIndex, parseFloat(e.target.value));
+                      }}
+                      className="w-full"
+                    />
+                  </div>
+                </div>
+
+                {/* Quick Angle Presets */}
+                <div className="flex flex-wrap items-center gap-2 pt-1">
+                  <span className="text-[11px] font-mono text-slate-400">Presets:</span>
+                  {[
+                    { label: "0° (0)", rad: 0 },
+                    { label: "30° (π/6)", rad: Math.PI / 6 },
+                    { label: "45° (π/4)", rad: Math.PI / 4 },
+                    { label: "60° (π/3)", rad: Math.PI / 3 },
+                    { label: "90° (π/2)", rad: Math.PI / 2 },
+                    { label: "180° (π)", rad: Math.PI },
+                    { label: "270° (3π/2)", rad: (3 * Math.PI) / 2 },
+                    { label: "360° (2π)", rad: 2 * Math.PI },
+                  ].map((preset) => (
+                    <button
+                      key={preset.label}
+                      type="button"
+                      onClick={() => handleUpdateGateParam(selectedGateIndex, preset.rad)}
+                      className="rounded border border-slate-700 bg-slate-800 hover:bg-slate-700 px-2 py-0.5 text-[11px] font-mono text-slate-300 hover:text-white transition-all cursor-pointer"
+                    >
+                      {preset.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            );
+          })()}
+
         {/* Gate Actions List */}
         {operations.length > 0 && (
           <div className="mt-4 pt-4 border-t border-slate-800/80 flex flex-wrap gap-2">
-            {operations.map((op, idx) => (
-              <div
-                key={idx}
-                className="flex items-center gap-1.5 rounded-lg border border-slate-800 bg-slate-950 px-2.5 py-1 font-mono text-xs text-slate-300"
-              >
-                <span className="text-slate-500">#{idx}</span>
-                <strong className="text-blue-400">{op.gate}</strong>
-                <span className="text-slate-500">q{op.targets.join(",")}</span>
-                <button
-                  onClick={() => handleDuplicateGate(idx)}
-                  className="text-slate-500 hover:text-slate-300 p-0.5"
-                  title="Duplicate"
+            {operations.map((op, idx) => {
+              const isParam = ["RX", "RY", "RZ", "P", "U", "CP"].includes(op.gate.toUpperCase());
+              const isSelected = selectedGateIndex === idx;
+
+              return (
+                <div
+                  key={idx}
+                  className={cn(
+                    "flex items-center gap-1.5 rounded-lg border px-2.5 py-1 font-mono text-xs transition-all",
+                    isSelected
+                      ? "border-amber-500 bg-amber-950/40 text-amber-200 shadow-xs"
+                      : "border-slate-800 bg-slate-950 text-slate-300"
+                  )}
                 >
-                  <Copy className="h-3 w-3" />
-                </button>
-                <button
-                  onClick={() => handleRemoveGate(idx)}
-                  className="text-slate-500 hover:text-rose-400 p-0.5"
-                  title="Remove"
-                >
-                  <Trash2 className="h-3 w-3" />
-                </button>
-              </div>
-            ))}
+                  <span className="text-slate-500">#{idx}</span>
+                  <strong className="text-blue-400">{op.gate}</strong>
+                  <span className="text-slate-500">q{op.targets.join(",")}</span>
+                  {isParam && (
+                    <button
+                      onClick={() => setSelectedGateIndex(isSelected ? null : idx)}
+                      className={cn(
+                        "p-0.5 transition-colors cursor-pointer",
+                        isSelected ? "text-amber-400" : "text-slate-400 hover:text-amber-300"
+                      )}
+                      title="Adjust rotation angle"
+                    >
+                      <SlidersHorizontal className="h-3 w-3" />
+                    </button>
+                  )}
+                  <button
+                    onClick={() => handleDuplicateGate(idx)}
+                    className="text-slate-500 hover:text-slate-300 p-0.5 cursor-pointer"
+                    title="Duplicate"
+                  >
+                    <Copy className="h-3 w-3" />
+                  </button>
+                  <button
+                    onClick={() => handleRemoveGate(idx)}
+                    className="text-slate-500 hover:text-rose-400 p-0.5 cursor-pointer"
+                    title="Remove"
+                  >
+                    <Trash2 className="h-3 w-3" />
+                  </button>
+                </div>
+              );
+            })}
           </div>
         )}
       </div>

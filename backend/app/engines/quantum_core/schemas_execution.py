@@ -244,6 +244,8 @@ class QuantumStudioExecutionRequest(BaseModel):
     custom_circuit_ops: Optional[List[Dict[str, Any]]] = None
     custom_qubo_matrix: Optional[Dict[str, float]] = None
     transpile_basis: Optional[List[str]] = Field(default=["u", "cx"])
+    num_qubits: Optional[int] = Field(default=None, ge=1, le=12)
+    num_clbits: Optional[int] = Field(default=None, ge=0, le=12)
 
 
 class QuantumStudioExecutionResponse(BaseModel):

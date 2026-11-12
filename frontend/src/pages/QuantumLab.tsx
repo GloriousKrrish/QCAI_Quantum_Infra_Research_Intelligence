@@ -121,6 +121,7 @@ export default function QuantumLab() {
   const [optResult, setOptResult] = useState<OptimizationResponse>(MOCK_QUANTUM_RESULT);
   const [benchmarkResult, setBenchmarkResult] = useState<BenchmarkComparison>(MOCK_BENCHMARK);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [bridgedStudioParams, setBridgedStudioParams] = useState<any | null>(null);
 
   // Fetch benchmark on mount
   useEffect(() => {
@@ -535,12 +536,20 @@ export default function QuantumLab() {
       </div>
 
       {/* ── FLAGSHIP 1: QUANTUM EXECUTION STUDIO ────────────────────────── */}
-      {activeTab === "execution_studio" && <QuantumExecutionStudio />}
+      {activeTab === "execution_studio" && (
+        <QuantumExecutionStudio
+          bridgedParams={bridgedStudioParams}
+          onClearBridge={() => setBridgedStudioParams(null)}
+        />
+      )}
 
       {/* ── FLAGSHIP 2: QUANTUM RESEARCH LABORATORY (QX-03) ──────────────── */}
       {activeTab === "research_laboratory" && (
         <QuantumResearchLabWorkspace
-          onNavigateToStudio={() => {
+          onNavigateToStudio={(_presetId, _depthP, studioParams) => {
+            if (studioParams) {
+              setBridgedStudioParams(studioParams);
+            }
             setActiveTab("execution_studio");
           }}
         />

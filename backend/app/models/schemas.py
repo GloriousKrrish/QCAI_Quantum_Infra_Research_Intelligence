@@ -280,6 +280,14 @@ class FeasibilityScenarioResult(BaseModel):
         default=None,
         description="Audit record documenting feasibility benchmark lineage",
     )
+    capex_breakdown_structured: Optional[List[Dict[str, Any]]] = Field(
+        default=None,
+        description="Structured A-H CAPEX breakdown distinguishing land, site prep, construction, internal roads/utilities, external infra contributions, financing, approvals, and contingency.",
+    )
+    capex_accounting_metadata: Optional[Dict[str, Any]] = Field(
+        default=None,
+        description="Unit CAPEX metrics (₹/sq.ft, ₹/acre), anti-double-counting verification, and public infra separation disclosure.",
+    )
 
 
 class FinancialScenarioItem(BaseModel):

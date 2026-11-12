@@ -384,6 +384,13 @@ class DevelopmentScenario(BaseModel):
     validation_status: ScenarioValidationStatus = ScenarioValidationStatus.WITHIN_INDICATIVE_LIMITS
     validation_messages: List[str] = Field(default_factory=list)
     is_statutory_compliant: bool = True
+    permissible_fsi: float = 2.0
+    statutory_max_bua_sqm: float = 0.0
+    statutory_max_bua_sqft: float = 0.0
+    fsi_headroom: float = 0.0
+    fsi_headroom_sqft: float = 0.0
+    fsi_consumption_efficiency_pct: float = 0.0
+    statutory_comparison_rationale: str = ""
     created_at: str
     updated_at: str
     created_by: str = "QuantumEstateX_Engine"
@@ -962,6 +969,7 @@ class ProjectScheduleRequest(BaseModel):
     monsoon_buffer: bool = True
     task_duration_overrides: Optional[Dict[str, int]] = None
     quality_tier: str = "STANDARD"
+    soil_borehole_report_available: bool = False
     typology: Optional[BuildingTypologyEnum] = None
     plot_area_sqm: Optional[float] = None
     gross_built_up_area_sqm: Optional[float] = None

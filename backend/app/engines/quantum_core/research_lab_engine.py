@@ -36,14 +36,18 @@ from qiskit_aer import AerSimulator
 try:
     import qiskit.qasm2 as qasm2
     qasm2_dumps = qasm2.dumps
+    qasm2_loads = qasm2.loads
 except Exception:
     qasm2_dumps = None
+    qasm2_loads = None
 
 try:
     import qiskit.qasm3 as qasm3
     qasm3_dumps = qasm3.dumps
+    qasm3_loads = qasm3.loads
 except Exception:
     qasm3_dumps = None
+    qasm3_loads = None
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -564,6 +568,126 @@ class QuantumResearchLabEngine:
         }
 
     @classmethod
+    def parse_and_reconstruct_qasm(
+        cls,
+        qasm_text: str,
+        format_version: str = "auto",
+    ) -> Tuple[str, int, int, List[Dict[str, Any]], Dict[str, Any]]:
+        """
+        Parses OpenQASM 2.0 or 3.0 source text, validates syntax and gate support,
+        and reconstructs the circuit operations for the interactive composer.
+        
+        Returns:
+            Tuple of (detected_version, num_qubits, num_clbits, operations, deconstructed_circuit)
+        """
+        if not qasm_text or not qasm_text.strip():
+            raise ValueError("QASM source text cannot be empty.")
+            
+        clean_text = qasm_text.strip()
+        qc = None
+        detected_version = format_version
+        parse_errors: List[str] = []
+        
+        fmt = (format_version or "auto").strip().lower()
+        should_try_qasm3 = fmt in ("3.0", "3", "qasm3", "auto") and ("OPENQASM 3" in clean_text or fmt in ("3.0", "3", "qasm3"))
+        should_try_qasm2 = fmt in ("2.0", "2", "qasm2", "auto") and ("OPENQASM 2" in clean_text or fmt in ("2.0", "2", "qasm2"))
+        
+        if should_try_qasm3:
+            if not qasm3_loads:
+                parse_errors.append("OpenQASM 3.0 parser is not available in current environment.")
+            else:
+                try:
+                    qc = qasm3_loads(clean_text)
+                    detected_version = "3.0"
+                except Exception as e:
+                    parse_errors.append(f"OpenQASM 3.0 parse error: {e}")
+                    
+        if qc is None and (should_try_qasm2 or fmt == "auto"):
+            if not qasm2_loads:
+                parse_errors.append("OpenQASM 2.0 parser is not available in current environment.")
+            else:
+                try:
+                    qc = qasm2_loads(clean_text)
+                    detected_version = "2.0"
+                except Exception as e:
+                    parse_errors.append(f"OpenQASM 2.0 parse error: {e}")
+                    
+        if qc is None and fmt == "auto":
+            # Fallback attempt on alternate parser
+            if qasm3_loads and not should_try_qasm3:
+                try:
+                    qc = qasm3_loads(clean_text)
+                    detected_version = "3.0"
+                except Exception as e:
+                    parse_errors.append(f"OpenQASM 3.0 parse error: {e}")
+            elif qasm2_loads and not should_try_qasm2:
+                try:
+                    qc = qasm2_loads(clean_text)
+                    detected_version = "2.0"
+                except Exception as e:
+                    parse_errors.append(f"OpenQASM 2.0 parse error: {e}")
+
+        if qc is None:
+            err_details = "; ".join(parse_errors) if parse_errors else "Unrecognized QASM format."
+            raise ValueError(f"Failed to parse QASM text: {err_details}")
+
+        n_qubits = qc.num_qubits
+        n_clbits = qc.num_clbits
+        if n_qubits < 1 or n_qubits > 12:
+            raise ValueError(f"Imported circuit has {n_qubits} qubits. Quantum Research Lab supports between 1 and 12 qubits.")
+
+        SUPPORTED_GATE_MAP = {
+            "ID": "I", "I": "I", "X": "X", "Y": "Y", "Z": "Z", "H": "H",
+            "S": "S", "SDG": "SDG", "S_DAG": "SDG", "T": "T", "TDG": "TDG", "T_DAG": "TDG",
+            "RX": "RX", "RY": "RY", "RZ": "RZ", "P": "P", "U1": "P",
+            "U": "U", "U3": "U", "U2": "U",
+            "CX": "CX", "CNOT": "CX", "CZ": "CZ", "SWAP": "SWAP", "CP": "CP",
+            "CCX": "CCX", "TOFFOLI": "CCX", "BARRIER": "BARRIER", "MEASURE": "MEASURE"
+        }
+
+        operations: List[Dict[str, Any]] = []
+        for step_idx, ci in enumerate(qc.data):
+            raw_name = ci.operation.name.upper()
+            if raw_name not in SUPPORTED_GATE_MAP:
+                raise ValueError(
+                    f"Step {step_idx}: Unsupported instruction '{ci.operation.name}'. "
+                    f"Supported instructions are: {sorted(set(SUPPORTED_GATE_MAP.values()))}."
+                )
+
+            gate = SUPPORTED_GATE_MAP[raw_name]
+            targets = [qc.find_bit(q).index for q in ci.qubits]
+            clbits = [qc.find_bit(c).index for c in ci.clbits]
+
+            params: List[float] = []
+            for p in ci.operation.params:
+                try:
+                    params.append(round(float(p), 6))
+                except Exception:
+                    params.append(0.0)
+
+            op: Dict[str, Any] = {"gate": gate, "targets": targets}
+            if gate in ["CX", "CZ", "CP"] and len(targets) >= 2:
+                op["controls"] = [targets[0]]
+                op["targets"] = [targets[1]]
+            elif gate == "CCX" and len(targets) >= 3:
+                op["controls"] = [targets[0], targets[1]]
+                op["targets"] = [targets[2]]
+            elif gate == "SWAP" and len(targets) >= 2:
+                op["targets"] = [targets[0], targets[1]]
+            elif gate == "MEASURE":
+                op["targets"] = [targets[0]]
+                if clbits:
+                    op["clbit"] = clbits[0]
+
+            if params:
+                op["params"] = params
+
+            operations.append(op)
+
+        deconstructed = cls.deconstruct_circuit(qc)
+        return detected_version, n_qubits, n_clbits, operations, deconstructed
+
+    @classmethod
     def compute_state_analysis(
         cls,
         qc_unitary: QuantumCircuit,
@@ -1051,6 +1175,15 @@ class QuantumResearchLabEngine:
             qc.x(0)
             name = "3-Qubit W State (|001⟩ + |010⟩ + |100⟩) / √3"
             concurrence = 0.6667
+            is_entangled = True
+        elif system_type == "non_maximal_entangled":
+            qc = QuantumCircuit(2)
+            # Non-maximally entangled pure bipartite state: cos(π/6)|00⟩ + sin(π/6)|11⟩
+            theta = math.pi / 6.0
+            qc.ry(2.0 * theta, 0)
+            qc.cx(0, 1)
+            name = "Non-Maximally Entangled State (cos(π/6)|00⟩ + sin(π/6)|11⟩)"
+            concurrence = round(math.sin(2.0 * theta), 4)  # ~0.8660
             is_entangled = True
         else:
             raise ValueError(f"Unknown entanglement study type '{system_type}'")

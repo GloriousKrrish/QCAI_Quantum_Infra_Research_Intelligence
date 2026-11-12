@@ -73,6 +73,8 @@ export default function PuneMap({
   const [showWater, setShowWater] = useState<boolean>(true);
   const [showZones, setShowZones] = useState<boolean>(false);
   const [showInfraAnchors, setShowInfraAnchors] = useState<boolean>(true);
+  const [isSatellite, setIsSatellite] = useState<boolean>(false);
+  const tileLayerRef = useRef<L.TileLayer | null>(null);
 
   // GeoJSON Import Modal State
   const [isImportModalOpen, setIsImportModalOpen] = useState<boolean>(false);
@@ -92,15 +94,45 @@ export default function PuneMap({
         zoomControl: false,
       });
 
-      L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+      const defaultTile = L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
         attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> | PMRDA GIS',
         maxZoom: 18,
         subdomains: ["a", "b", "c"],
       }).addTo(map);
+      tileLayerRef.current = defaultTile;
 
       mapInstanceRef.current = map;
     }
   }, []);
+
+  // Dynamic Basemap Switcher (Satellite vs Streets) with Graceful Fallback
+  useEffect(() => {
+    const map = mapInstanceRef.current;
+    if (!map) return;
+    if (tileLayerRef.current) {
+      tileLayerRef.current.remove();
+    }
+    if (isSatellite) {
+      const satLayer = L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}", {
+        attribution: 'Tiles &copy; Esri &mdash; Source: Esri, Maxar, Earthstar Geographics',
+        maxZoom: 19,
+      });
+      satLayer.on("tileerror", () => {
+        console.warn("Satellite tile network error. Automatically falling back to OpenStreetMap cartography.");
+        setIsSatellite(false);
+      });
+      satLayer.addTo(map);
+      tileLayerRef.current = satLayer;
+    } else {
+      const osmLayer = L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+        attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> | PMRDA GIS',
+        maxZoom: 18,
+        subdomains: ["a", "b", "c"],
+      });
+      osmLayer.addTo(map);
+      tileLayerRef.current = osmLayer;
+    }
+  }, [isSatellite]);
 
   // 2. Fetch and render Real GeoJSON Layers from RGIE Backend
   useEffect(() => {
@@ -520,6 +552,17 @@ export default function PuneMap({
           >
             <span>Infra Anchors</span>
             {showInfraAnchors ? <Eye className="h-3 w-3" /> : <EyeOff className="h-3 w-3 text-slate-400" />}
+          </button>
+
+          <button
+            onClick={() => setIsSatellite(!isSatellite)}
+            className={`flex items-center justify-between gap-2 px-2 py-1 rounded-lg text-left transition-colors border-t border-slate-100 pt-1.5 mt-0.5 ${
+              isSatellite ? "bg-emerald-50 text-emerald-700 font-semibold" : "text-slate-600 hover:bg-slate-50"
+            }`}
+            title="Toggle between Satellite Imagery and Cartographic Vector/Raster Streets"
+          >
+            <span>Satellite Basemap</span>
+            {isSatellite ? <Eye className="h-3 w-3 text-emerald-600" /> : <EyeOff className="h-3 w-3 text-slate-400" />}
           </button>
         </div>
       </div>

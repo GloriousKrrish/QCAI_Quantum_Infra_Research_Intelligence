@@ -1,6 +1,11 @@
 import React, { useEffect, useRef, useState } from "react";
 import * as maplibregl from "maplibre-gl";
+import maplibreWorkerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?url";
 import "maplibre-gl/dist/maplibre-gl.css";
+
+if (typeof window !== "undefined" && typeof maplibregl.setWorkerUrl === "function") {
+  maplibregl.setWorkerUrl(maplibreWorkerUrl);
+}
 import {
   Layers,
   RotateCcw,
@@ -15,70 +20,237 @@ import {
 } from "lucide-react";
 import { cn } from "../../lib/utils";
 import type { ScenarioMassingGeoJSONResponse, BuildingBlockMassing } from "../../lib/api";
-import { DEFAULT_BASEMAP_STYLE } from "../../lib/mapConfig";
+import { DEFAULT_BASEMAP_STYLE, OSM_STANDARD_STYLE, ESRI_SATELLITE_STYLE, FALLBACK_BLANK_STYLE } from "../../lib/mapConfig";
 
 export interface MassingMap3DProps {
   massingData: ScenarioMassingGeoJSONResponse | null;
   activeCoords: [number, number]; // [lat, lng]
+  parcelGeojson?: any;
+  parcelName?: string;
+  verificationStatus?: string;
   selectedBlockId: string | null;
   onSelectBlock?: (blockId: string) => void;
   className?: string;
 }
 
+const EMPTY_FC = { type: "FeatureCollection" as const, features: [] as any[] };
+const EMPTY_POLY = { type: "Feature" as const, geometry: { type: "Polygon" as const, coordinates: [] as any[] }, properties: {} };
+
+function collectCoords(geom: any, out: [number, number][]) {
+  if (!geom) return;
+  if (geom.type === "FeatureCollection" && Array.isArray(geom.features)) {
+    geom.features.forEach((f: any) => collectCoords(f, out));
+  } else if (geom.type === "Feature" && geom.geometry) {
+    collectCoords(geom.geometry, out);
+  } else if (geom.type === "Polygon" && Array.isArray(geom.coordinates)) {
+    geom.coordinates.forEach((ring: any[]) =>
+      ring.forEach((pt: any) => {
+        if (Array.isArray(pt) && pt.length >= 2 && Number.isFinite(pt[0]) && Number.isFinite(pt[1])) {
+          out.push([Number(pt[0]), Number(pt[1])]);
+        }
+      })
+    );
+  } else if (geom.type === "MultiPolygon" && Array.isArray(geom.coordinates)) {
+    geom.coordinates.forEach((poly: any[]) =>
+      poly.forEach((ring: any[]) =>
+        ring.forEach((pt: any) => {
+          if (Array.isArray(pt) && pt.length >= 2 && Number.isFinite(pt[0]) && Number.isFinite(pt[1])) {
+            out.push([Number(pt[0]), Number(pt[1])]);
+          }
+        })
+      )
+    );
+  } else if (geom.type === "Point" && Array.isArray(geom.coordinates) && geom.coordinates.length >= 2) {
+    out.push([Number(geom.coordinates[0]), Number(geom.coordinates[1])]);
+  }
+}
+
+function computeGeoBounds(
+  parcelGeojson: any,
+  massingData: ScenarioMassingGeoJSONResponse | null
+): [[number, number], [number, number]] | null {
+  const pts: [number, number][] = [];
+  collectCoords(parcelGeojson, pts);
+  if (massingData) {
+    collectCoords(massingData.setback_boundary_geojson, pts);
+    collectCoords(massingData.open_space_geojson, pts);
+    collectCoords(massingData.feature_collection, pts);
+  }
+  const valid = pts.filter(([lng, lat]) => Math.abs(lng) > 1 && Math.abs(lat) > 1 && Math.abs(lng) <= 180 && Math.abs(lat) <= 90);
+  if (valid.length < 2) return null;
+
+  let minLng = valid[0][0], maxLng = valid[0][0];
+  let minLat = valid[0][1], maxLat = valid[0][1];
+  for (const [lng, lat] of valid) {
+    if (lng < minLng) minLng = lng;
+    if (lng > maxLng) maxLng = lng;
+    if (lat < minLat) minLat = lat;
+    if (lat > maxLat) maxLat = lat;
+  }
+  if (maxLng - minLng < 1e-6 && maxLat - minLat < 1e-6) return null;
+  return [[minLng, minLat], [maxLng, maxLat]];
+}
+
 export default function MassingMap3D({
   massingData,
   activeCoords,
+  parcelGeojson,
+  parcelName,
+  verificationStatus,
   selectedBlockId,
   onSelectBlock,
   className,
 }: MassingMap3DProps) {
   const mapContainerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
-  const popupRef = useRef<maplibregl.Popup | null>(null);
+  const styleReadyRef = useRef<boolean>(false);
+
+  const massingRef = useRef(massingData);
+  const parcelGeojsonRef = useRef(parcelGeojson);
+  const activeCoordsRef = useRef(activeCoords);
+  const is3DRef = useRef(true);
+  const showSetbacksRef = useRef(true);
+  const showOpenSpaceRef = useRef(true);
+
+  massingRef.current = massingData;
+  parcelGeojsonRef.current = parcelGeojson;
+  activeCoordsRef.current = activeCoords;
 
   const [is3DMode, setIs3DMode] = useState(true);
   const [showSetbacks, setShowSetbacks] = useState(true);
   const [showOpenSpace, setShowOpenSpace] = useState(true);
+  const [basemapMode, setBasemapMode] = useState<"osm" | "satellite" | "vector">("osm");
   const [hoveredBlock, setHoveredBlock] = useState<any | null>(null);
   const [basemapError, setBasemapError] = useState<string | null>(null);
 
-  // Initialize MapLibre
-  useEffect(() => {
-    if (!mapContainerRef.current) return;
+  is3DRef.current = is3DMode;
+  showSetbacksRef.current = showSetbacks;
+  showOpenSpaceRef.current = showOpenSpace;
 
-    const initialLng = activeCoords[1] || 73.8567;
-    const initialLat = activeCoords[0] || 18.5204;
+  const syncDataAndCamera = (map: maplibregl.Map) => {
+    const curMassing = massingRef.current;
+    const curParcel = parcelGeojsonRef.current;
+    const curCoords = activeCoordsRef.current;
 
-    const map = new maplibregl.Map({
-      container: mapContainerRef.current,
-      style: DEFAULT_BASEMAP_STYLE,
-      center: [initialLng, initialLat],
-      zoom: 16.5,
-      pitch: 52,
-      bearing: -20,
-      maxPitch: 75,
-    });
+    const parcelSrc = map.getSource("parcel-boundary-source") as maplibregl.GeoJSONSource | undefined;
+    if (parcelSrc) {
+      parcelSrc.setData(curParcel || EMPTY_POLY);
+    }
 
-    mapRef.current = map;
+    const blockSrc = map.getSource("massing-blocks-source") as maplibregl.GeoJSONSource | undefined;
+    if (blockSrc) {
+      blockSrc.setData(curMassing?.feature_collection || EMPTY_FC);
+    }
 
-    map.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), "top-right");
+    const setbackSrc = map.getSource("setback-envelope-source") as maplibregl.GeoJSONSource | undefined;
+    if (setbackSrc) {
+      setbackSrc.setData((curMassing?.setback_boundary_geojson as any) || EMPTY_POLY);
+    }
 
-    map.on("error", (e) => {
-      const msg = e.error?.message?.toLowerCase() || "";
-      if (msg.includes("failed to fetch") || msg.includes("403") || msg.includes("404")) {
-        console.warn("[MassingMap3D] Basemap network notification:", e.error);
-        setBasemapError("Basemap tiles temporarily unreachable. 3D massing and setback envelopes remain fully interactive.");
-      }
-    });
+    const openSpaceSrc = map.getSource("open-space-source") as maplibregl.GeoJSONSource | undefined;
+    if (openSpaceSrc) {
+      openSpaceSrc.setData((curMassing?.open_space_geojson as any) || EMPTY_POLY);
+    }
 
-    map.on("load", () => {
-      // 1. Add 3D Building Extrusions Source
+    const bounds = computeGeoBounds(curParcel, curMassing);
+    if (bounds) {
+      map.fitBounds(bounds, {
+        padding: 48,
+        pitch: is3DRef.current ? 52 : 0,
+        bearing: is3DRef.current ? -20 : 0,
+        maxZoom: 18.2,
+        duration: 0,
+      });
+    } else if (curCoords && curCoords[0] !== 0 && curCoords[1] !== 0) {
+      map.jumpTo({
+        center: [curCoords[1], curCoords[0]],
+        zoom: 16.5,
+        pitch: is3DRef.current ? 52 : 0,
+        bearing: is3DRef.current ? -20 : 0,
+      });
+    }
+  };
+
+  const ensureLayers = (map: maplibregl.Map) => {
+    if (!map.getSource("parcel-boundary-source")) {
+      map.addSource("parcel-boundary-source", {
+        type: "geojson",
+        data: parcelGeojsonRef.current || EMPTY_POLY,
+      });
+      map.addLayer({
+        id: "parcel-boundary-fill",
+        type: "fill",
+        source: "parcel-boundary-source",
+        paint: {
+          "fill-color": "#3B82F6",
+          "fill-opacity": 0.08,
+        },
+      });
+      map.addLayer({
+        id: "parcel-boundary-outline",
+        type: "line",
+        source: "parcel-boundary-source",
+        paint: {
+          "line-color": "#1D4ED8",
+          "line-width": 2.5,
+        },
+      });
+    }
+
+    if (!map.getSource("open-space-source")) {
+      map.addSource("open-space-source", {
+        type: "geojson",
+        data: (massingRef.current?.open_space_geojson as any) || EMPTY_POLY,
+      });
+      map.addLayer({
+        id: "open-space-fill-layer",
+        type: "fill",
+        source: "open-space-source",
+        layout: { visibility: showOpenSpaceRef.current ? "visible" : "none" },
+        paint: {
+          "fill-color": "#22C55E",
+          "fill-opacity": 0.35,
+        },
+      });
+      map.addLayer({
+        id: "open-space-outline-layer",
+        type: "line",
+        source: "open-space-source",
+        layout: { visibility: showOpenSpaceRef.current ? "visible" : "none" },
+        paint: {
+          "line-color": "#16A34A",
+          "line-width": 1.5,
+        },
+      });
+    }
+
+    if (!map.getSource("setback-envelope-source")) {
+      map.addSource("setback-envelope-source", {
+        type: "geojson",
+        data: (massingRef.current?.setback_boundary_geojson as any) || EMPTY_POLY,
+      });
+      map.addLayer({
+        id: "setback-envelope-line-layer",
+        type: "line",
+        source: "setback-envelope-source",
+        layout: {
+          "line-join": "round",
+          "line-cap": "round",
+          visibility: showSetbacksRef.current ? "visible" : "none",
+        },
+        paint: {
+          "line-color": "#EF4444",
+          "line-width": 2.5,
+          "line-dasharray": [3, 2],
+        },
+      });
+    }
+
+    if (!map.getSource("massing-blocks-source")) {
       map.addSource("massing-blocks-source", {
         type: "geojson",
-        data: massingData?.feature_collection || { type: "FeatureCollection", features: [] },
+        data: massingRef.current?.feature_collection || EMPTY_FC,
       });
-
-      // 2. Add 3D Extrusion Layer
       map.addLayer({
         id: "massing-blocks-layer",
         type: "fill-extrusion",
@@ -90,71 +262,56 @@ export default function MassingMap3D({
           "fill-extrusion-opacity": 0.90,
         },
       });
+    }
 
-      // 3. Add Statutory Setback Envelope Source & Layer
-      map.addSource("setback-envelope-source", {
-        type: "geojson",
-        data: massingData?.setback_boundary_geojson || {
-          type: "Feature",
-          geometry: { type: "Polygon", coordinates: [] },
-          properties: {},
-        },
-      });
+    styleReadyRef.current = true;
+    syncDataAndCamera(map);
+  };
 
-      map.addLayer({
-        id: "setback-envelope-line-layer",
-        type: "line",
-        source: "setback-envelope-source",
-        layout: {
-          "line-join": "round",
-          "line-cap": "round",
-          visibility: "visible",
-        },
-        paint: {
-          "line-color": "#EF4444",
-          "line-width": 2.5,
-          "line-dasharray": [3, 2],
-        },
-      });
+  // Initialize MapLibre
+  useEffect(() => {
+    if (!mapContainerRef.current) return;
 
-      // 4. Add Open Space / RG Source & Layer
-      map.addSource("open-space-source", {
-        type: "geojson",
-        data: massingData?.open_space_geojson || {
-          type: "Feature",
-          geometry: { type: "Polygon", coordinates: [] },
-          properties: {},
-        },
-      });
+    const initialLng = activeCoords[1] || 73.8567;
+    const initialLat = activeCoords[0] || 18.5204;
 
-      map.addLayer({
-        id: "open-space-fill-layer",
-        type: "fill",
-        source: "open-space-source",
-        layout: { visibility: "visible" },
-        paint: {
-          "fill-color": "#22C55E",
-          "fill-opacity": 0.35,
-        },
-      });
+    const map = new maplibregl.Map({
+      container: mapContainerRef.current,
+      style: OSM_STANDARD_STYLE as any,
+      center: [initialLng, initialLat],
+      zoom: 16.5,
+      pitch: 52,
+      bearing: -20,
+      maxPitch: 75,
+      canvasContextAttributes: { preserveDrawingBuffer: true, antialias: true },
+    });
 
-      map.addLayer({
-        id: "open-space-outline-layer",
-        type: "line",
-        source: "open-space-source",
-        layout: { visibility: "visible" },
-        paint: {
-          "line-color": "#16A34A",
-          "line-width": 1.5,
-        },
-      });
+    mapRef.current = map;
 
-      // Interactive Events on 3D Blocks
+    map.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), "top-right");
+
+    map.on("error", (e) => {
+      const msg = e.error?.message?.toLowerCase() || "";
+      if (msg.includes("failed to fetch") || msg.includes("403") || msg.includes("404") || msg.includes("style")) {
+        console.warn("[MassingMap3D] Basemap tile fallback:", e.error);
+        setBasemapError("External basemap tiles unreachable — showing offline GIS grid with exact parcel & 3D massing.");
+        if (!styleReadyRef.current) {
+          map.setStyle(FALLBACK_BLANK_STYLE as any);
+        }
+      }
+    });
+
+    map.on("style.load", () => {
+      ensureLayers(map);
+    });
+
+    map.on("load", () => {
+      ensureLayers(map);
+
       map.on("mousemove", "massing-blocks-layer", (e) => {
         if (!e.features || e.features.length === 0) return;
         map.getCanvas().style.cursor = "pointer";
-        const feat = e.features[0];
-        setHoveredBlock(feat.properties);
+        setHoveredBlock(e.features[0].properties);
       });
 
       map.on("mouseleave", "massing-blocks-layer", () => {
@@ -173,45 +330,29 @@ export default function MassingMap3D({
     });
 
     return () => {
+      styleReadyRef.current = false;
       map.remove();
       mapRef.current = null;
     };
   }, []);
 
-  // Sync data updates to map layers
+  // Sync data & bounds whenever massing, parcel polygon, or coordinates update
   useEffect(() => {
     const map = mapRef.current;
-    if (!map || !map.isStyleLoaded()) return;
+    if (!map || !styleReadyRef.current) return;
+    syncDataAndCamera(map);
+  }, [massingData, parcelGeojson, activeCoords]);
 
-    if (massingData) {
-      const blockSource = map.getSource("massing-blocks-source") as maplibregl.GeoJSONSource;
-      if (blockSource) {
-        blockSource.setData(massingData.feature_collection);
-      }
-
-      const setbackSource = map.getSource("setback-envelope-source") as maplibregl.GeoJSONSource;
-      if (setbackSource && massingData.setback_boundary_geojson) {
-        setbackSource.setData(massingData.setback_boundary_geojson as any);
-      }
-
-      const openSpaceSource = map.getSource("open-space-source") as maplibregl.GeoJSONSource;
-      if (openSpaceSource && massingData.open_space_geojson) {
-        openSpaceSource.setData(massingData.open_space_geojson as any);
-      }
-    }
-  }, [massingData]);
-
-  // Center flyTo when activeCoords change
-  useEffect(() => {
+  const switchBasemap = (mode: "osm" | "satellite" | "vector") => {
     const map = mapRef.current;
     if (!map) return;
-    map.flyTo({
-      center: [activeCoords[1], activeCoords[0]],
-      zoom: 16.8,
-      essential: true,
-      duration: 1200,
-    });
-  }, [activeCoords]);
+    setBasemapMode(mode);
+    setBasemapError(null);
+    styleReadyRef.current = false;
+    if (mode === "osm") map.setStyle(OSM_STANDARD_STYLE as any);
+    else if (mode === "satellite") map.setStyle(ESRI_SATELLITE_STYLE as any);
+    else map.setStyle(DEFAULT_BASEMAP_STYLE as any);
+  };
 
   // Toggle 2D / 3D Pitch
   const togglePitchMode = () => {
@@ -248,14 +389,19 @@ export default function MassingMap3D({
   const resetView = () => {
     const map = mapRef.current;
     if (!map) return;
-    map.flyTo({
-      center: [activeCoords[1], activeCoords[0]],
-      zoom: 16.8,
-      pitch: 52,
-      bearing: -20,
-      duration: 900,
-    });
+    const bounds = computeGeoBounds(parcelGeojsonRef.current, massingRef.current);
     setIs3DMode(true);
+    if (bounds) {
+      map.fitBounds(bounds, { padding: 48, pitch: 52, bearing: -20, maxZoom: 18.2, duration: 700 });
+    } else {
+      map.flyTo({
+        center: [activeCoords[1], activeCoords[0]],
+        zoom: 16.5,
+        pitch: 52,
+        bearing: -20,
+        duration: 700,
+      });
+    }
   };
 
   return (
@@ -313,6 +459,7 @@ export default function MassingMap3D({
         </button>
 
         {/* Reset Camera */}
+        {/* Reset Camera */}
         <button
           onClick={resetView}
           title="Reset 3D Camera"
@@ -320,6 +467,38 @@ export default function MassingMap3D({
         >
           <RotateCcw className="h-3.5 w-3.5" />
         </button>
+
+        {/* Basemap Mode */}
+        <div className="flex items-center gap-1 pl-2 border-l border-slate-200">
+          {(["osm", "satellite", "vector"] as const).map((m) => (
+            <button
+              key={m}
+              onClick={() => switchBasemap(m)}
+              className={cn(
+                "px-2 py-0.5 rounded text-[10px] font-mono uppercase transition-colors",
+                basemapMode === m
+                  ? "bg-slate-900 text-white font-semibold"
+                  : "bg-slate-100 text-slate-600 hover:bg-slate-200"
+              )}
+            >
+              {m === "osm" ? "OSM" : m === "satellite" ? "Sat" : "Vec"}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* Parcel Boundary & Coordinate Disclosure Pill */}
+      <div className="absolute bottom-11 left-4 z-10 bg-white/95 backdrop-blur-md px-2.5 py-1 rounded-lg border border-slate-200 shadow-xs text-[10px] text-slate-600 flex flex-wrap items-center gap-1.5 max-w-[calc(100%-220px)]">
+        <span className="font-semibold text-slate-800">{parcelName || "Selected Parcel"}</span>
+        <span className="font-mono text-slate-500">
+          {activeCoords[0]?.toFixed(4)}°N, {activeCoords[1]?.toFixed(4)}°E
+        </span>
+        <span
+          className="px-1.5 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200 font-mono text-[9px]"
+          title="Centroid-derived illustrative bounding polygon; not a legal survey cadastral polygon."
+        >
+          {verificationStatus || "Centroid Ref"} · Illustrative Envelope (Non-Cadastral)
+        </span>
       </div>
 
       {/* Hovered Block Information Pill */}
@@ -379,13 +558,21 @@ export default function MassingMap3D({
 
       {/* Basemap Attribution Badge at Bottom Left */}
       <div className="absolute bottom-4 left-4 z-10 bg-white/90 backdrop-blur-md px-2.5 py-1 rounded-lg border border-slate-200 shadow-xs text-[10px] text-slate-500 flex items-center gap-1.5">
-        <span className="font-semibold text-slate-700">OpenFreeMap</span>
+        <span className="font-semibold text-slate-700">
+          {basemapMode === "osm" ? "OpenStreetMap" : basemapMode === "satellite" ? "Esri World Imagery" : "OpenFreeMap"}
+        </span>
         <span>•</span>
-        <span>© OpenStreetMap contributors</span>
+        <span>
+          {basemapMode === "satellite" ? "© Esri, Maxar" : "© OpenStreetMap contributors"}
+        </span>
       </div>
 
       {/* Legend Overlay at Bottom Right */}
       <div className="absolute bottom-4 right-4 z-10 bg-white/90 backdrop-blur-md px-3 py-2 rounded-xl border border-slate-200 shadow-xs text-[10px] font-mono text-slate-600 flex flex-col gap-1">
+        <div className="flex items-center gap-2">
+          <div className="w-3 h-3 rounded-xs border-2 border-blue-700 bg-blue-500/15" />
+          <span>Parcel Boundary</span>
+        </div>
         <div className="flex items-center gap-2">
           <div className="w-3 h-3 rounded-xs bg-blue-600 shadow-2xs" />
           <span>Building Massing</span>

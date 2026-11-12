@@ -11,6 +11,7 @@ import DevelopmentStudioPage from "./pages/DevelopmentStudioPage";
 import ConstructionEstimationPage from "./pages/ConstructionEstimationPage";
 import ProjectPlanningPage from "./pages/ProjectPlanningPage";
 import UnifiedFeasibilityPage from "./pages/UnifiedFeasibilityPage";
+import QuantumAssetDecisionCenter from "./pages/QuantumAssetDecisionCenter";
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -46,6 +47,7 @@ export default function App() {
             <Route path="quantum" element={<QuantumLab />} />
             <Route path="qaoa" element={<QuantumLab />} />
             <Route path="benchmarks" element={<QuantumLab />} />
+            <Route path="workspace" element={<QuantumAssetDecisionCenter />} />
             <Route path="builder" element={<LandStudio />} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Route>

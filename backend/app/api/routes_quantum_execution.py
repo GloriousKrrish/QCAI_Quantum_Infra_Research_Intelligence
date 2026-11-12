@@ -28,6 +28,7 @@ from backend.app.engines.quantum_core.execution_studio_engine import (
 )
 from backend.app.engines.quantum_core.experiment_registry import (
     QuantumExperimentRegistry,
+    QuantumExperimentRecord,
 )
 from backend.app.engines.quantum.circuit_engine import build_qiskit_circuit
 
@@ -123,7 +124,7 @@ def _sync_experiments_from_disk() -> None:
     """Synchronizes persisted experiment records from disk into the registry."""
     import os
     import json
-    dir_path = os.path.join(os.path.dirname(__file__), "..", "..", "data", "studio_experiments")
+    dir_path = os.path.join(os.path.dirname(__file__), "..", "data", "studio_experiments")
     if os.path.exists(dir_path):
         for fname in os.listdir(dir_path):
             if fname.endswith(".json"):
@@ -150,9 +151,10 @@ def _sync_experiments_from_disk() -> None:
                             },
                             results={
                                 "best_bitstring": mon.get("best_bitstring", ""),
+                                "measurement_distribution": data.get("measurement_distribution", {}),
                             },
                             created_at=data.get("timestamp", ""),
-                            timestamp=float(time.time()),
+                            timestamp=float(os.path.getmtime(os.path.join(dir_path, fname))),
                         )
                         QuantumExperimentRegistry._EXPERIMENTS[eid] = rec
                     except Exception:
@@ -269,3 +271,146 @@ No external cloud APIs or closed subscriptions required.
         "execution_id": execution_id,
         "markdown_report": md_content,
     }
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# EXPORT ENDPOINTS: QUANTUM EXECUTION STUDIO
+# ─────────────────────────────────────────────────────────────────────────────
+
+@router.get("/industry-presets/export/csv", summary="Export Industry Presets to CSV")
+async def export_industry_presets_csv():
+    from backend.app.services.export_service import create_csv_response
+    presets = QuantumExecutionStudioEngine.get_industry_presets()
+    rows = []
+    for p in presets:
+        rows.append({
+            "preset_id": p.preset_id,
+            "title": p.title,
+            "domain": p.domain,
+            "num_variables": p.num_variables,
+            "description": p.description,
+        })
+    return create_csv_response(rows=rows, filename="quantum_execution_industry_presets.csv")
+
+
+@router.get("/industry-presets/export/json", summary="Export Industry Presets to JSON")
+async def export_industry_presets_json():
+    from backend.app.services.export_service import create_json_response
+    presets = QuantumExecutionStudioEngine.get_industry_presets()
+    return create_json_response(data=[p.model_dump() for p in presets], filename="quantum_execution_industry_presets.json")
+
+
+def _rec_field(record: Any, key: str, default: Any = None) -> Any:
+    return record.get(key, default) if isinstance(record, dict) else getattr(record, key, default)
+
+
+@router.get("/experiments/{execution_id}/export/csv", summary="Export Experiment Counts to CSV")
+async def export_experiment_counts_csv(execution_id: str):
+    from backend.app.services.export_service import create_csv_response
+    record = QuantumExperimentRegistry.get_experiment(execution_id)
+    if not record:
+        raise HTTPException(status_code=404, detail=f"Experiment '{execution_id}' not found.")
+    r = _rec_field(record, "results", {}) or {}
+    counts = r.get("counts", {}) if isinstance(r, dict) else {}
+    rows = [{"bitstring": k, "frequency": v} for k, v in counts.items()]
+    return create_csv_response(rows=rows or [{"bitstring": "N/A", "frequency": 0}], filename=f"experiment_{execution_id}_counts.csv")
+
+
+@router.get("/experiments/{execution_id}/export/report", summary="Export Experiment to Printable HTML Report")
+async def export_experiment_report(execution_id: str):
+    from backend.app.services.export_service import create_html_report_response
+    record = QuantumExperimentRegistry.get_experiment(execution_id)
+    if not record:
+        raise HTTPException(status_code=404, detail=f"Experiment '{execution_id}' not found.")
+
+    p = _rec_field(record, "parameters", {}) or {}
+    r = _rec_field(record, "results", {}) or {}
+    exp_id = _rec_field(record, "experiment_id", execution_id)
+    prob_name = _rec_field(record, "problem_name", "Quantum Execution")
+    best_obj = float(_rec_field(record, "best_objective", 0.0) or 0.0)
+    runtime_ms = float(_rec_field(record, "runtime_total_ms", 0.0) or 0.0)
+    created_at = _rec_field(record, "created_at", "")
+    rep_hash = str(_rec_field(record, "reproducibility_hash", "") or "")
+
+    table_rows = [
+        ["Problem Name", prob_name],
+        ["Best Bitstring", r.get("best_bitstring", "N/A")],
+        ["Best Energy / Objective", f"{best_obj:.4f}"],
+        ["Feasibility Rate", f"{float(r.get('feasibility_pct', 0.0) or 0.0):.2f}%"],
+        ["Total Runtime", f"{runtime_ms:.2f} ms"],
+        ["Circuit Depth", str(r.get("circuit_depth", "N/A"))],
+        ["Simulation Shots", str(p.get("shots", "N/A"))],
+    ]
+
+    tables = [{
+        "title": "Quantum Execution Output & Solver Metrics",
+        "headers": ["Metric", "Value"],
+        "rows": table_rows,
+    }]
+
+    metadata = {
+        "execution_id": exp_id,
+        "algorithm": p.get("problem_type", "QAOA"),
+        "optimizer": p.get("optimizer", "COBYLA"),
+        "created_at": created_at,
+        "sha256_hash": rep_hash[:16] + "...",
+    }
+
+    return create_html_report_response(
+        title="Quantum Execution Studio Scientific Dossier",
+        subtitle=f"Run Artifact {exp_id} — {prob_name}",
+        metadata=metadata,
+        tables=tables,
+        notes="Simulation executed on local Qiskit Aer simulator with endianness-corrected bitstring parsing.",
+        filename=f"execution_{execution_id}_report.html",
+    )
+
+
+@router.get("/experiments/{execution_id}/export/pdf", summary="Export Experiment to Genuine Binary PDF")
+async def export_experiment_pdf(execution_id: str):
+    from backend.app.services.export_service import create_pdf_response
+    record = QuantumExperimentRegistry.get_experiment(execution_id)
+    if not record:
+        raise HTTPException(status_code=404, detail=f"Experiment '{execution_id}' not found.")
+
+    p = _rec_field(record, "parameters", {}) or {}
+    r = _rec_field(record, "results", {}) or {}
+    exp_id = _rec_field(record, "experiment_id", execution_id)
+    prob_name = _rec_field(record, "problem_name", "Quantum Execution")
+    best_obj = float(_rec_field(record, "best_objective", 0.0) or 0.0)
+    runtime_ms = float(_rec_field(record, "runtime_total_ms", 0.0) or 0.0)
+    created_at = _rec_field(record, "created_at", "")
+    rep_hash = str(_rec_field(record, "reproducibility_hash", "") or "")
+
+    table_rows = [
+        ["Problem Name", prob_name],
+        ["Best Bitstring", r.get("best_bitstring", "N/A")],
+        ["Best Energy / Objective", f"{best_obj:.4f}"],
+        ["Feasibility Rate", f"{float(r.get('feasibility_pct', 0.0) or 0.0):.2f}%"],
+        ["Total Runtime", f"{runtime_ms:.2f} ms"],
+        ["Circuit Depth", str(r.get("circuit_depth", "N/A"))],
+        ["Simulation Shots", str(p.get("shots", "N/A"))],
+    ]
+
+    tables = [{
+        "title": "Quantum Execution Output & Solver Metrics",
+        "headers": ["Metric", "Value"],
+        "rows": table_rows,
+    }]
+
+    metadata = {
+        "execution_id": exp_id,
+        "algorithm": p.get("problem_type", "QAOA"),
+        "optimizer": p.get("optimizer", "COBYLA"),
+        "created_at": created_at,
+        "sha256_hash": rep_hash[:16] + "...",
+    }
+
+    return create_pdf_response(
+        title="Quantum Execution Studio Scientific Dossier",
+        subtitle=f"Run Artifact {exp_id} — {prob_name}",
+        metadata=metadata,
+        tables=tables,
+        notes="Simulation executed on local Qiskit Aer simulator with endianness-corrected bitstring parsing.",
+        filename=f"execution_{execution_id}_report.pdf",
+    )

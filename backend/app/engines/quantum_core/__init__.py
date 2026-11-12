@@ -59,6 +59,21 @@ from .portfolio_workflow import (
     QuantumLandPortfolioOptimizer,
 )
 
+from .facility_location_workflow import (
+    FacilityLocationCandidateInput,
+    FacilityLocationDemandInput,
+    FacilityLocationOptimizationRequest,
+    FacilityLocationOptimizationResponse,
+    QuantumFacilityLocationOptimizer,
+)
+from .resource_allocation_workflow import (
+    ResourceAllocationTaskInput,
+    ResourceAllocationResourceInput,
+    ResourceAllocationOptimizationRequest,
+    ResourceAllocationOptimizationResponse,
+    QuantumResourceAllocationOptimizer,
+)
+
 __all__ = [
     # Schemas
     "OptimizationSense",
@@ -102,5 +117,15 @@ __all__ = [
     "LandPortfolioOptimizationRequest",
     "LandPortfolioOptimizationResponse",
     "QuantumLandPortfolioOptimizer",
+    "FacilityLocationCandidateInput",
+    "FacilityLocationDemandInput",
+    "FacilityLocationOptimizationRequest",
+    "FacilityLocationOptimizationResponse",
+    "QuantumFacilityLocationOptimizer",
+    "ResourceAllocationTaskInput",
+    "ResourceAllocationResourceInput",
+    "ResourceAllocationOptimizationRequest",
+    "ResourceAllocationOptimizationResponse",
+    "QuantumResourceAllocationOptimizer",
 ]
 

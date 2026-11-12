@@ -60,29 +60,33 @@ class QUBOCompiler:
                 # Slack S = b - sum a_i x_i in [0, max_slack]
                 min_lhs = sum(min(0.0, coeff) for coeff in c.coefficients.values())
                 max_slack = int(math.ceil(max(1.0, c.rhs - min_lhs)))
+                frac_weights = cls._detect_fractional_slack_weights(list(c.coefficients.values()) + [c.rhs])
 
                 slack_coeffs = cls._binary_slack_expansion(
                     prefix=f"slack_{c.name}",
                     max_slack=max_slack,
                     register=augmented_register,
+                    fractional_weights=frac_weights,
                 )
                 slack_variable_map[c.name] = slack_coeffs
 
-                # sum a_i x_i + sum 2^k s_k = b
+                # sum a_i x_i + sum w_k s_k = b
                 augmented_coeffs = dict(c.coefficients)
                 for s_name, s_weight in slack_coeffs:
                     augmented_coeffs[s_name] = s_weight
                 compiled_equalities.append((c.name, augmented_coeffs, c.rhs, penalty))
 
             elif c.constraint_type == ConstraintType.GREATER_THAN_OR_EQUAL:
-                # sum a_i x_i >= b  <=>  sum a_i x_i - sum 2^k s_k = b
+                # sum a_i x_i >= b  <=>  sum a_i x_i - sum w_k s_k = b
                 max_lhs = sum(max(0.0, coeff) for coeff in c.coefficients.values())
                 max_slack = int(math.ceil(max(1.0, max_lhs - c.rhs)))
+                frac_weights = cls._detect_fractional_slack_weights(list(c.coefficients.values()) + [c.rhs])
 
                 slack_coeffs = cls._binary_slack_expansion(
                     prefix=f"slack_{c.name}",
                     max_slack=max_slack,
                     register=augmented_register,
+                    fractional_weights=frac_weights,
                 )
                 slack_variable_map[c.name] = slack_coeffs
 
@@ -169,31 +173,46 @@ class QUBOCompiler:
         return qubo_model, compilation_meta
 
     @staticmethod
+    def _detect_fractional_slack_weights(values: List[float]) -> Optional[List[float]]:
+        """
+        Return sub-unit binary slack weights when a constraint includes non-integer numbers.
+        Uses [0.5, 0.2, 0.2, 0.1] for tenth-precision financial values so every 0.1 Cr
+        remainder is represented with zero discretization error.
+        """
+        if all(abs(float(v) - round(float(v))) < 1e-6 for v in values):
+            return None
+        if all(abs(float(v) * 10.0 - round(float(v) * 10.0)) < 1e-4 for v in values):
+            return [0.5, 0.2, 0.2, 0.1]
+        return [0.5, 0.25, 0.125]
+
+    @staticmethod
     def _binary_slack_expansion(
         prefix: str,
         max_slack: int,
         register: DecisionVariableRegister,
+        fractional_weights: Optional[List[float]] = None,
     ) -> List[Tuple[str, float]]:
         """
-        Decomposes an integer upper bound into powers of 2 binary variables:
-        S = sum_{k=0}^{K-1} 2^k s_k + R * s_K  where sum of weights = max_slack.
+        Decomposes an upper bound into powers of 2 binary variables (plus optional sub-unit bits):
+        S = sum_{k=0}^{K-1} 2^k s_k + R * s_K (+ fractional bits).
         """
-        if max_slack <= 0:
+        if max_slack <= 0 and not fractional_weights:
             return []
 
         weights: List[float] = []
         current = 1
         rem = max_slack
-        k = 0
 
         while current <= rem:
             weights.append(float(current))
             rem -= current
             current *= 2
-            k += 1
 
         if rem > 0:
             weights.append(float(rem))
+
+        if fractional_weights:
+            weights.extend(fractional_weights)
 
         result: List[Tuple[str, float]] = []
         for idx, w in enumerate(weights):

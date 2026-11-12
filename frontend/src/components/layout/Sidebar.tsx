@@ -16,6 +16,7 @@ import {
   Calculator,
   Clock,
   Award,
+  LayoutDashboard,
 } from "lucide-react";
 
 interface NavItem {
@@ -26,6 +27,7 @@ interface NavItem {
 }
 
 const NAV_ITEMS: NavItem[] = [
+  { label: "⚡ Decision Center", path: "/workspace", icon: LayoutDashboard, badge: "NEW" },
   { label: "Geospatial Digital Twin", path: "/", icon: Boxes, badge: "3D GIS" },
   { label: "3D Massing & Scenarios", path: "/development", icon: Layers, badge: "Phase 7.3" },
   { label: "Cost & Material Studio", path: "/development/cost-estimation", icon: Calculator, badge: "Phase 7.4" },
@@ -122,7 +124,7 @@ export default function Sidebar() {
             <span>Anti-Quantum Washing</span>
           </div>
           <p className="text-[11px] text-slate-500 leading-relaxed">
-            Strict classical validation: Qiskit QAOA verified against exact MILP (0.999&nbsp;$\alpha$).
+            Dual-solver transparency: Qiskit Aer CPU QAOA runs always display live approximation ratio (α) alongside Exact Classical MILP / Brute Force ground truth.
           </p>
         </div>
       )}

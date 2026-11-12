@@ -180,6 +180,7 @@ export default function ProjectPlanningStudio() {
         working_days_per_week: workingDaysPerWeek,
         monsoon_buffer: monsoonBuffer,
         quality_tier: qualityTier,
+        soil_borehole_report_available: soilBoreholeSurveyAvailable,
       });
       setProjectPlan(plan);
 
@@ -387,7 +388,7 @@ export default function ProjectPlanningStudio() {
             />
           </div>
 
-          <div className="flex items-center space-x-3 pt-5">
+          <div className="flex flex-wrap items-center gap-3 pt-5">
             <label className="flex items-center space-x-2 text-sm text-slate-700 cursor-pointer select-none">
               <input
                 type="checkbox"
@@ -396,6 +397,16 @@ export default function ProjectPlanningStudio() {
                 className="w-4 h-4 rounded text-indigo-600 focus:ring-indigo-500 border-slate-300"
               />
               <span className="font-medium text-xs">Monsoon Dampening (0.70x Jun-Sep)</span>
+            </label>
+
+            <label className="flex items-center space-x-2 text-sm text-slate-700 cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={soilBoreholeSurveyAvailable}
+                onChange={(e) => setSoilBoreholeSurveyAvailable(e.target.checked)}
+                className="w-4 h-4 rounded text-blue-600 focus:ring-blue-500 border-slate-300"
+              />
+              <span className="font-medium text-xs">Geotechnical Borehole Survey (Verified)</span>
             </label>
 
             <select
@@ -1210,6 +1221,27 @@ export default function ProjectPlanningStudio() {
                       <option value="MODERATE">Moderate</option>
                       <option value="LOW">Low</option>
                     </select>
+                  </div>
+                </div>
+
+                {/* Geotechnical Borehole Status Banner */}
+                <div className={`mx-5 mt-4 p-3.5 rounded-xl border flex items-start gap-3 ${
+                  soilBoreholeSurveyAvailable
+                    ? "bg-emerald-50 border-emerald-200 text-emerald-900"
+                    : "bg-amber-50 border-amber-200 text-amber-900"
+                }`}>
+                  <ShieldCheck className={`h-5 w-5 shrink-0 mt-0.5 ${soilBoreholeSurveyAvailable ? "text-emerald-600" : "text-amber-600"}`} />
+                  <div className="text-xs">
+                    <span className="font-bold block">
+                      {soilBoreholeSurveyAvailable
+                        ? "Geotechnical Borehole Investigation: Verified On-Site Survey"
+                        : "Geotechnical Borehole Investigation: Empirical Soil Baseline (Survey Pending)"}
+                    </span>
+                    <p className="mt-0.5 opacity-90 leading-relaxed">
+                      {soilBoreholeSurveyAvailable
+                        ? "Site-specific standard penetration test (SPT) N-values and sub-surface stratigraphy incorporated into foundation matrices per NBC 2016 Part 6. Empirical foundation contingency buffer removed."
+                        : "Empirical N-value baseline applied. Foundation settlement and bearing capacity are model estimates. Physical geotechnical borehole exploration (minimum 3 boreholes to refusal) is mandatory prior to structural freezing under Maharashtra UDCPR 2020."}
+                    </p>
                   </div>
                 </div>
 

@@ -29,6 +29,7 @@ import {
 } from "lucide-react";
 import { cn } from "../../lib/utils";
 import {
+  fetchParcels,
   fetchIntelligenceHealth,
   evaluateParcelIntelligence,
   evaluateParcelSuitability,
@@ -146,7 +147,8 @@ const DEFAULT_PARCELS: Record<string, any>[] = [
 
 export default function RealEstateIntelligenceCommandCenter() {
   const [activeTab, setActiveTab] = useState<WorkspaceTab>("geographic");
-  const [selectedParcelId, setSelectedParcelId] = useState<string>("PUN-HNW-01");
+  const [parcelsList, setParcelsList] = useState<any[]>(DEFAULT_PARCELS);
+  const [selectedParcelId, setSelectedParcelId] = useState<string>("PUNE-001");
   const [budgetCr, setBudgetCr] = useState<number>(40.0);
   const [qmlModel, setQmlModel] = useState<string>("vqc");
   const [health, setHealth] = useState<IntelligenceHealthResponse | null>(null);
@@ -170,8 +172,8 @@ export default function RealEstateIntelligenceCommandCenter() {
   const [copiedMd, setCopiedMd] = useState<boolean>(false);
 
   const currentParcel = useMemo(() => {
-    return DEFAULT_PARCELS.find((p) => p.id === selectedParcelId) || DEFAULT_PARCELS[0];
-  }, [selectedParcelId]);
+    return parcelsList.find((p) => p.id === selectedParcelId) || parcelsList[0] || DEFAULT_PARCELS[0];
+  }, [selectedParcelId, parcelsList]);
 
   // Initial load
   useEffect(() => {
@@ -183,14 +185,47 @@ export default function RealEstateIntelligenceCommandCenter() {
       .then((c) => setPortfolioCandidates(c))
       .catch((err) => console.error("Portfolio candidates error:", err));
 
-    runFullEvaluation(selectedParcelId);
+    fetchParcels()
+      .then((realParcels) => {
+        if (realParcels && realParcels.length > 0) {
+          const mapped = realParcels.map((p) => ({
+            id: p.id,
+            name: p.name,
+            latitude: p.location_lat,
+            longitude: p.location_lng,
+            area_acres: p.area_acres,
+            price_crore: p.price_crore,
+            road_score: p.road_score || 80.0,
+            transit_score: 75.0,
+            commercial_proximity_score: 80.0,
+            healthcare_proximity_score: 70.0,
+            education_proximity_score: 70.0,
+            industrial_proximity_score: 70.0,
+            water_score: 80.0,
+            electricity_score: 85.0,
+            sewage_score: 80.0,
+            environmental_hazard_penalty: 5.0,
+            zone_type: p.zone_type || "mixed",
+            data_provenance: "SQLITE_MASTER_DATA (quantum_estate_x.db)",
+          }));
+          setParcelsList(mapped);
+          setSelectedParcelId(mapped[0].id);
+          runFullEvaluation(mapped[0].id, mapped[0]);
+        } else {
+          runFullEvaluation(selectedParcelId, currentParcel);
+        }
+      })
+      .catch(() => {
+        runFullEvaluation(selectedParcelId, currentParcel);
+      });
   }, []);
 
-  const runFullEvaluation = async (parcelId: string) => {
+  const runFullEvaluation = async (parcelId: string, overrideParcel?: any) => {
     setLoading(true);
     try {
-      const p = DEFAULT_PARCELS.find((item) => item.id === parcelId) || currentParcel;
+      const p = overrideParcel || parcelsList.find((item) => item.id === parcelId) || currentParcel;
       const res = await evaluateParcelIntelligence({
+        parcel_id: parcelId,
         custom_parcel: p,
         budget_cr: budgetCr,
         run_qml: true,
@@ -243,7 +278,7 @@ export default function RealEstateIntelligenceCommandCenter() {
     setLoading(true);
     try {
       const res = await compareScenarios({
-        parcel_ids: DEFAULT_PARCELS.map((p) => p.id),
+        parcel_ids: parcelsList.map((p) => p.id),
         budget_cr: budgetCr,
       });
       setScenarioComparison(res);
@@ -417,7 +452,7 @@ export default function RealEstateIntelligenceCommandCenter() {
                   Select Target Parcel (PMRDA Region)
                 </h3>
                 <div className="space-y-2">
-                  {DEFAULT_PARCELS.map((p) => {
+                  {parcelsList.map((p) => {
                     const isSelected = p.id === selectedParcelId;
                     return (
                       <button

@@ -299,3 +299,108 @@ async def audit_parcel_provenance(parcel_id: str) -> Dict[str, Any]:
     norm_p = IntelligenceDataNormalizer.normalize_parcel(raw)
     return IntelligenceProvenanceValidator.audit_parcel_provenance(norm_p)
 
+
+# ── Autonomous Agent Intelligence Export Endpoints ───────────────────────────
+
+@router.post("/evaluate/export/csv", summary="Export Multi-Agent Parcel Evaluation to CSV")
+async def export_agent_evaluation_csv(req: ParcelEvaluationRequest):
+    from backend.app.services.export_service import create_csv_response
+    rep = IntelligenceOrchestrator.evaluate_parcel(req)
+    rows = [{
+        "report_id": rep.report_id,
+        "parcel_id": rep.parcel_id,
+        "parcel_name": rep.parcel_name,
+        "recommendation": rep.recommendation.value if hasattr(rep.recommendation, "value") else str(rep.recommendation),
+        "suitability_score": rep.suitability.composite_suitability_score,
+        "risk_level": rep.risk.overall_risk_level,
+        "risk_score": rep.risk.composite_risk_score,
+        "baseline_roi_pct": rep.financial.baseline_roi_pct,
+        "timestamp": rep.timestamp,
+    }]
+    return create_csv_response(rows=rows, filename=f"agent_evaluation_{rep.parcel_id}.csv")
+
+
+@router.post("/evaluate/export/json", summary="Export Multi-Agent Parcel Evaluation to JSON")
+async def export_agent_evaluation_json(req: ParcelEvaluationRequest):
+    from backend.app.services.export_service import create_json_response
+    rep = IntelligenceOrchestrator.evaluate_parcel(req)
+    return create_json_response(data=rep.model_dump(), filename=f"agent_evaluation_{rep.parcel_id}.json")
+
+
+@router.post("/evaluate/export/report", summary="Export Multi-Agent Parcel Evaluation to Printable HTML")
+async def export_agent_evaluation_report(req: ParcelEvaluationRequest):
+    from backend.app.services.export_service import create_html_report_response
+    rep = IntelligenceOrchestrator.evaluate_parcel(req)
+
+    table_rows = [
+        ["Autonomous Recommendation", rep.recommendation.value if hasattr(rep.recommendation, "value") else str(rep.recommendation)],
+        ["Overall Suitability Index", f"{rep.suitability.composite_suitability_score:.1f} / 100 ({rep.suitability.grade})"],
+        ["Composite Risk Score", f"{rep.risk.composite_risk_score:.2f} ({rep.risk.overall_risk_level})"],
+        ["Baseline Projected ROI", f"{rep.financial.baseline_roi_pct:.1f}%"],
+        ["Execution ID", rep.execution_id],
+        ["Reproducibility SHA-256", rep.reproducibility_hash[:16] + "..."],
+    ]
+
+    tables = [{
+        "title": "Autonomous Multi-Agent Consensus Assessment",
+        "headers": ["Intelligence Dimension", "Agent Evaluation"],
+        "rows": table_rows,
+    }]
+
+    metadata = {
+        "report_id": rep.report_id,
+        "parcel_id": rep.parcel_id,
+        "parcel_name": rep.parcel_name,
+        "timestamp": rep.timestamp,
+    }
+
+    notes = rep.recommendation_rationale
+
+    return create_html_report_response(
+        title=f"Autonomous Agent Intelligence Dossier — {rep.parcel_name}",
+        subtitle=f"Multi-Agent Evaluation Report {rep.report_id}",
+        metadata=metadata,
+        tables=tables,
+        notes=notes,
+        filename=f"agent_eval_{rep.parcel_id}.html",
+    )
+
+
+@router.post("/evaluate/export/pdf", summary="Export Multi-Agent Parcel Evaluation to Genuine Binary PDF")
+async def export_agent_evaluation_pdf(req: ParcelEvaluationRequest):
+    from backend.app.services.export_service import create_pdf_response
+    rep = IntelligenceOrchestrator.evaluate_parcel(req)
+
+    table_rows = [
+        ["Autonomous Recommendation", rep.recommendation.value if hasattr(rep.recommendation, "value") else str(rep.recommendation)],
+        ["Overall Suitability Index", f"{rep.suitability.composite_suitability_score:.1f} / 100 ({rep.suitability.grade})"],
+        ["Composite Risk Score", f"{rep.risk.composite_risk_score:.2f} ({rep.risk.overall_risk_level})"],
+        ["Baseline Projected ROI", f"{rep.financial.baseline_roi_pct:.1f}%"],
+        ["Execution ID", rep.execution_id],
+        ["Reproducibility SHA-256", rep.reproducibility_hash[:16] + "..."],
+    ]
+
+    tables = [{
+        "title": "Autonomous Multi-Agent Consensus Assessment",
+        "headers": ["Intelligence Dimension", "Agent Evaluation"],
+        "rows": table_rows,
+    }]
+
+    metadata = {
+        "report_id": rep.report_id,
+        "parcel_id": rep.parcel_id,
+        "parcel_name": rep.parcel_name,
+        "timestamp": rep.timestamp,
+    }
+
+    notes = rep.recommendation_rationale
+
+    return create_pdf_response(
+        title=f"Autonomous Agent Intelligence Dossier — {rep.parcel_name}",
+        subtitle=f"Multi-Agent Evaluation Report {rep.report_id}",
+        metadata=metadata,
+        tables=tables,
+        notes=notes,
+        filename=f"agent_eval_{rep.parcel_id}.pdf",
+    )
+

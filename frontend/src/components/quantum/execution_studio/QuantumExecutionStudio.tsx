@@ -43,7 +43,12 @@ type StudioTab =
   | "noise"
   | "history";
 
-export default function QuantumExecutionStudio() {
+interface QuantumExecutionStudioProps {
+  bridgedParams?: any;
+  onClearBridge?: () => void;
+}
+
+export default function QuantumExecutionStudio({ bridgedParams, onClearBridge }: QuantumExecutionStudioProps = {}) {
   const [activeTab, setActiveTab] = useState<StudioTab>("circuit");
   const [presets, setPresets] = useState<IndustryProblemPresetSchema[]>([]);
   const [selectedPresetId, setSelectedPresetId] = useState<string>("pune_land_portfolio");
@@ -70,27 +75,48 @@ export default function QuantumExecutionStudio() {
     try {
       setLoading(true);
       setErrorMsg(null);
-      const req: QuantumStudioExecutionRequest = {
-        problem_type: "industry_preset",
-        preset_id: selectedPresetId,
-        algorithm: "QAOA",
-        qaoa_depth_p: depthP,
-        shots: shots,
-        optimizer: optimizer,
-        maxiter: 40,
-        seed: 42,
-        enable_noise_comparison: enableNoise,
-        noise_config: enableNoise
-          ? {
-              noise_type: noiseChannel,
-              error_probability: errorRate,
-              readout_error_rate: 0.02,
-              t1_ns: 50000.0,
-              t2_ns: 30000.0,
-              gate_time_ns: 50.0,
-            }
-          : undefined,
-      };
+      const req: QuantumStudioExecutionRequest = bridgedParams
+        ? {
+            problem_type: "circuit_experiment",
+            algorithm: "CIRCUIT",
+            custom_circuit_ops: bridgedParams.custom_circuit_ops,
+            num_qubits: bridgedParams.num_qubits,
+            num_clbits: bridgedParams.num_clbits,
+            shots: shots,
+            seed: 42,
+            enable_noise_comparison: enableNoise,
+            noise_config: enableNoise
+              ? {
+                  noise_type: noiseChannel,
+                  error_probability: errorRate,
+                  readout_error_rate: 0.02,
+                  t1_ns: 50000.0,
+                  t2_ns: 30000.0,
+                  gate_time_ns: 50.0,
+                }
+              : undefined,
+          }
+        : {
+            problem_type: "industry_preset",
+            preset_id: selectedPresetId,
+            algorithm: "QAOA",
+            qaoa_depth_p: depthP,
+            shots: shots,
+            optimizer: optimizer,
+            maxiter: 40,
+            seed: 42,
+            enable_noise_comparison: enableNoise,
+            noise_config: enableNoise
+              ? {
+                  noise_type: noiseChannel,
+                  error_probability: errorRate,
+                  readout_error_rate: 0.02,
+                  t1_ns: 50000.0,
+                  t2_ns: 30000.0,
+                  gate_time_ns: 50.0,
+                }
+              : undefined,
+          };
 
       const result = await runQuantumStudioExecution(req);
       setExecutionResult(result);
@@ -111,10 +137,10 @@ export default function QuantumExecutionStudio() {
     }
   };
 
-  // Auto-run default experiment on initial render
+  // Auto-run default experiment on initial render or when bridgedParams changes
   useEffect(() => {
     handleExecute();
-  }, []);
+  }, [bridgedParams]);
 
   // Restore previous experiment from history
   const handleRestoreExperiment = async (executionId: string) => {
@@ -186,6 +212,48 @@ export default function QuantumExecutionStudio() {
           )}
         </button>
       </div>
+
+      {/* Bridged Circuit Notice Banner */}
+      {bridgedParams && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-blue-500/40 bg-blue-950/40 p-4 shadow-sm animate-fadeIn">
+          <div className="flex items-center gap-3">
+            <div className="h-9 w-9 rounded-xl bg-blue-500/20 flex items-center justify-center text-blue-400">
+              <Sparkles className="h-5 w-5" />
+            </div>
+            <div>
+              <div className="flex items-center gap-2">
+                <h4 className="font-display text-sm font-bold text-blue-200">
+                  Active Circuit Bridged from Quantum Research Laboratory
+                </h4>
+                <span className="text-[10px] font-mono bg-blue-500/20 text-blue-300 border border-blue-500/40 px-2 py-0.5 rounded-full font-bold">
+                  {bridgedParams.num_qubits} Qubits • {bridgedParams.custom_circuit_ops?.length} Operations
+                </span>
+              </div>
+              <p className="text-xs text-slate-300 mt-0.5">
+                Executing concrete research circuit with native transpilation, noise modeling, and projective measurement on Qiskit Aer.
+              </p>
+            </div>
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              onClick={handleExecute}
+              disabled={loading}
+              className="flex items-center gap-1.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white px-3.5 py-1.5 font-display text-xs font-bold transition-all shadow-md cursor-pointer disabled:opacity-50"
+            >
+              <Play className="h-3.5 w-3.5 fill-current" />
+              Rerun Simulation
+            </button>
+            {onClearBridge && (
+              <button
+                onClick={onClearBridge}
+                className="rounded-xl border border-slate-700 bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white px-3 py-1.5 font-display text-xs font-semibold cursor-pointer"
+              >
+                Clear Bridge
+              </button>
+            )}
+          </div>
+        </div>
+      )}
 
       {/* Control Panel Bar */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-3 rounded-xl border border-slate-800 bg-slate-900/80 p-4 shadow-sm backdrop-blur-md text-xs font-mono">

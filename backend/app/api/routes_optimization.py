@@ -227,23 +227,79 @@ async def build_problem(request: ProblemBuildRequest):
                 milp_summary = builder.to_milp_matrices()
 
         elif ptype == "facility_location":
-            qubo = _get_preset_facility_pune()
-            milp_summary = {"model": "Facility Location", "k_facilities": 2}
+            raw_sites = params.get("sites", []) or params.get("candidate_sites", [])
+            raw_demands = params.get("demands", []) or params.get("demand_points", [])
+            k = int(params.get("k", params.get("num_facilities_to_open", 2)))
+            if raw_sites and raw_demands:
+                sites = [
+                    CandidateSite(
+                        id=str(s.get("id", f"s{i+1}")),
+                        name=str(s.get("name", f"Site {i+1}")),
+                        lat=float(s["lat"]),
+                        lng=float(s["lng"]),
+                        setup_cost=float(s.get("setup_cost", 10.0)),
+                        capacity=float(s.get("capacity", 50.0)),
+                    )
+                    for i, s in enumerate(raw_sites)
+                ]
+                demands = [
+                    DemandPoint(
+                        id=str(d.get("id", f"d{i+1}")),
+                        name=str(d.get("name", f"Demand {i+1}")),
+                        lat=float(d["lat"]),
+                        lng=float(d["lng"]),
+                        demand_weight=float(d.get("demand_weight", d.get("demand", 1.0))),
+                    )
+                    for i, d in enumerate(raw_demands)
+                ]
+                builder = FacilityLocationBuilder(sites, demands, num_facilities_to_open=k)
+                qubo = builder.to_qubo()
+                milp_summary = builder.to_milp_matrices()
+            else:
+                qubo = _get_preset_facility_pune()
+                milp_summary = {"model": "Facility Location", "k_facilities": 2}
 
         elif ptype == "resource_allocation":
-            jobs = [
-                ConstructionSiteJob("j1", "Tower A Foundation", "piling_rig", 3.0, 10, 1.5),
-                ConstructionSiteJob("j2", "Commercial Core Wall", "tower_crane", 2.0, 15, 2.0),
-                ConstructionSiteJob("j3", "Road Grading Wakad", "excavator", 1.5, 7, 0.8),
-            ]
-            units = [
-                EquipmentUnit("u1", "piling_rig", 1.0, 1.2),
-                EquipmentUnit("u2", "tower_crane", 1.2, 1.8),
-                EquipmentUnit("u3", "excavator", 1.0, 0.7),
-            ]
-            builder = ResourceAllocationBuilder(jobs, units)
-            qubo = builder.to_qubo()
-            milp_summary = {"model": "Resource Allocation", "n_jobs": 3, "n_units": 3}
+            raw_jobs = params.get("jobs", []) or params.get("tasks", [])
+            raw_units = params.get("units", []) or params.get("resources", [])
+            if raw_jobs and raw_units:
+                jobs = [
+                    ConstructionSiteJob(
+                        id=str(j.get("id", f"j{i+1}")),
+                        site_name=str(j.get("site_name", j.get("name", f"Job {i+1}"))),
+                        required_equipment=str(j.get("required_equipment", j.get("required_skill", "equipment"))),
+                        priority_weight=float(j.get("priority_weight", 1.0)),
+                        duration_days=int(j.get("duration_days", j.get("duration_hours", 5))),
+                        cost_per_day=float(j.get("cost_per_day", 1.0)),
+                    )
+                    for i, j in enumerate(raw_jobs)
+                ]
+                units = [
+                    EquipmentUnit(
+                        id=str(u.get("id", f"u{i+1}")),
+                        equipment_type=str(u.get("equipment_type", u.get("skill", "equipment"))),
+                        efficiency_multiplier=float(u.get("efficiency_multiplier", 1.0)),
+                        daily_lease_cost=float(u.get("daily_lease_cost", u.get("hourly_rate", 1.0))),
+                    )
+                    for i, u in enumerate(raw_units)
+                ]
+                builder = ResourceAllocationBuilder(jobs, units)
+                qubo = builder.to_qubo()
+                milp_summary = {"model": "Resource Allocation", "n_jobs": len(jobs), "n_units": len(units)}
+            else:
+                jobs = [
+                    ConstructionSiteJob("j1", "Tower A Foundation", "piling_rig", 3.0, 10, 1.5),
+                    ConstructionSiteJob("j2", "Commercial Core Wall", "tower_crane", 2.0, 15, 2.0),
+                    ConstructionSiteJob("j3", "Road Grading Wakad", "excavator", 1.5, 7, 0.8),
+                ]
+                units = [
+                    EquipmentUnit("u1", "piling_rig", 1.0, 1.2),
+                    EquipmentUnit("u2", "tower_crane", 1.2, 1.8),
+                    EquipmentUnit("u3", "excavator", 1.0, 0.7),
+                ]
+                builder = ResourceAllocationBuilder(jobs, units)
+                qubo = builder.to_qubo()
+                milp_summary = {"model": "Resource Allocation", "n_jobs": 3, "n_units": 3}
 
         else:
             raise HTTPException(

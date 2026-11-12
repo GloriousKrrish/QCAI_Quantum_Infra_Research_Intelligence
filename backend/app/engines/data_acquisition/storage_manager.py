@@ -49,15 +49,8 @@ class StorageManager:
 
     def get_connection(self) -> sqlite3.Connection:
         """Obtain a thread-local SQLite connection with foreign keys and WAL mode."""
-        conn = getattr(_local, "connection", None)
-        if conn is None:
-            conn = sqlite3.connect(self.db_path, check_same_thread=False)
-            conn.row_factory = sqlite3.Row
-            conn.execute("PRAGMA journal_mode=WAL;")
-            conn.execute("PRAGMA synchronous=NORMAL;")
-            conn.execute("PRAGMA foreign_keys=ON;")
-            _local.connection = conn
-        return conn
+        from backend.app.core.database import get_db_connection
+        return get_db_connection(self.db_path)
 
     def close(self) -> None:
         """Closes thread-local connection if open."""

@@ -1363,13 +1363,13 @@ export default function ParcelProfileModal({
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
                     <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-2xs">
                       <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
-                        Total Built-Up Area
+                        Statutory Max BUA (UDCPR Ceiling)
                       </span>
                       <p className="font-display text-lg font-bold text-slate-900 mt-1">
                         {customFeasibility.built_up_area_sqft.toLocaleString()} Sq.Ft
                       </p>
                       <span className="font-mono text-[10px] text-slate-500">
-                        FSI {customFeasibility.permissible_fsi} on {parcel.area_acres} Acres
+                        Permissible FSI {customFeasibility.permissible_fsi} ({parcel.area_acres} Acres)
                       </span>
                     </div>
 

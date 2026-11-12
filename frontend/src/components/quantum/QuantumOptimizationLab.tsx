@@ -39,6 +39,9 @@ import {
   solveClassicalOptimization,
   solveQAOAOptimization,
   runOptimizationBenchmark,
+  optimizeQuantumFacilityLocation,
+  optimizeQuantumResourceAllocation,
+  fetchQuantumOptimizationExperiments,
   type OptimizationHealthResponse,
   type ProblemBuildResponse,
   type QUBOValidateResponse,
@@ -47,6 +50,8 @@ import {
   type QAOASolutionResponse,
   type BenchmarkResponse,
   type QUBOPayload,
+  type QuantumFacilityLocationResponse,
+  type QuantumResourceAllocationResponse,
 } from "../../lib/api";
 
 type ProblemPresetKey = "portfolio" | "knapsack" | "facility_location" | "resource_allocation";
@@ -74,6 +79,22 @@ export default function QuantumOptimizationLab() {
   const [strategy, setStrategy] = useState<string>("linear_ramp");
   const [maxiter, setMaxiter] = useState<number>(35);
 
+  // Facility Location state
+  const [facilityK, setFacilityK] = useState<number>(2);
+  const [facilityRedundancyKm, setFacilityRedundancyKm] = useState<number>(3.0);
+  const [facilityFormulation, setFacilityFormulation] = useState<"full_p_median" | "spatial_surrogate">("full_p_median");
+  const [facilityCapacityEnabled, setFacilityCapacityEnabled] = useState<boolean>(true);
+  const [isRunningFacility, setIsRunningFacility] = useState<boolean>(false);
+  const [facilityResult, setFacilityResult] = useState<QuantumFacilityLocationResponse | null>(null);
+
+  // Resource Allocation state
+  const [resourcePenalty, setResourcePenalty] = useState<number>(150.0);
+  const [isRunningResource, setIsRunningResource] = useState<boolean>(false);
+  const [resourceResult, setResourceResult] = useState<QuantumResourceAllocationResponse | null>(null);
+
+  // Historical experiments ledger
+  const [persistedExperiments, setPersistedExperiments] = useState<any[]>([]);
+
   // Solvers execution state
   const [isRunningQAOA, setIsRunningQAOA] = useState<boolean>(false);
   const [qaoaResult, setQaoaResult] = useState<QAOASolutionResponse | null>(null);
@@ -86,13 +107,19 @@ export default function QuantumOptimizationLab() {
 
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  // Load engine health on mount
+  // Load engine health & experiments on mount
   useEffect(() => {
     let mounted = true;
     async function init() {
       try {
-        const h = await getOptimizationHealth();
-        if (mounted) setHealth(h);
+        const [h, exps] = await Promise.all([
+          getOptimizationHealth().catch(() => null),
+          fetchQuantumOptimizationExperiments(10).catch(() => []),
+        ]);
+        if (mounted) {
+          if (h) setHealth(h);
+          if (exps) setPersistedExperiments(exps);
+        }
       } catch (e) {
         console.warn("Could not reach optimization health endpoint:", e);
       }
@@ -203,6 +230,73 @@ export default function QuantumOptimizationLab() {
       setErrorMsg(err.message || "Benchmark failed");
     } finally {
       setIsRunningBenchmark(false);
+    }
+  };
+
+  // Execute 4-Way Facility Location Optimization
+  const handleRunFacilityLocation = async () => {
+    setIsRunningFacility(true);
+    setErrorMsg(null);
+    try {
+      const res = await optimizeQuantumFacilityLocation({
+        problem_name: "PMRDA Regional EV Hub Location",
+        formulation: facilityFormulation,
+        capacity_enabled: facilityCapacityEnabled,
+        candidate_facilities: [
+          { id: "c1", name: "Baner Depot", lat: 18.5590, lng: 73.7868, opening_cost: 15.0, capacity: 6.0 },
+          { id: "c2", name: "Wakad Supercenter", lat: 18.5987, lng: 73.7634, opening_cost: 12.0, capacity: 6.0 },
+          { id: "c3", name: "Hinjewadi Tech Hub", lat: 18.5913, lng: 73.7389, opening_cost: 18.0, capacity: 8.0 },
+          { id: "c4", name: "PCMC Industrial Center", lat: 18.6275, lng: 73.8131, opening_cost: 14.0, capacity: 6.0 },
+        ],
+        demand_points: [
+          { id: "d1", name: "Aundh Commercial", lat: 18.5626, lng: 73.8087, demand: 2.5 },
+          { id: "d2", name: "Balewadi High Street", lat: 18.5756, lng: 73.7712, demand: 3.0 },
+          { id: "d3", name: "Pimple Saudagar", lat: 18.5987, lng: 73.7997, demand: 1.8 },
+          { id: "d4", name: "Tathawade IT Zone", lat: 18.6186, lng: 73.7538, demand: 2.2 },
+        ],
+        max_facilities_to_open: facilityK,
+        redundancy_radius_km: facilityRedundancyKm,
+        qaoa_depth_p: depthP,
+        shots: shots,
+        seed: 42,
+      });
+      setFacilityResult(res);
+      fetchQuantumOptimizationExperiments(10).then(setPersistedExperiments).catch(() => {});
+    } catch (err: any) {
+      setErrorMsg(err.message || "Facility location optimization failed");
+    } finally {
+      setIsRunningFacility(false);
+    }
+  };
+
+  // Execute 4-Way Construction Resource Allocation
+  const handleRunResourceAllocation = async () => {
+    setIsRunningResource(true);
+    setErrorMsg(null);
+    try {
+      const res = await optimizeQuantumResourceAllocation({
+        problem_name: "Construction Heavy Machinery Scheduling",
+        tasks: [
+          { id: "t1", name: "Tower Foundation Piling", required_skill: "piling", duration_hours: 6.0, priority_weight: 2.5 },
+          { id: "t2", name: "Core Wall Concrete Pour", required_skill: "crane", duration_hours: 4.0, priority_weight: 2.0 },
+          { id: "t3", name: "Sub-basement Earthwork", required_skill: "excavator", duration_hours: 5.0, priority_weight: 1.2 },
+        ],
+        resources: [
+          { id: "r1", name: "Piling Rig BG-28", skill: "piling", hourly_rate: 3500.0, capacity_hours: 8.0 },
+          { id: "r2", name: "Tower Crane TC-500", skill: "crane", hourly_rate: 4200.0, capacity_hours: 8.0 },
+          { id: "r3", name: "Excavator CAT-320", skill: "excavator", hourly_rate: 2200.0, capacity_hours: 8.0 },
+        ],
+        collision_penalty: resourcePenalty,
+        qaoa_depth_p: depthP,
+        shots: shots,
+        seed: 42,
+      });
+      setResourceResult(res);
+      fetchQuantumOptimizationExperiments(10).then(setPersistedExperiments).catch(() => {});
+    } catch (err: any) {
+      setErrorMsg(err.message || "Resource allocation optimization failed");
+    } finally {
+      setIsRunningResource(false);
     }
   };
 
@@ -391,22 +485,148 @@ export default function QuantumOptimizationLab() {
           )}
 
           {selectedProblem === "facility_location" && (
-            <div className={cn('rounded-xl', 'bg-slate-50', 'border', 'border-slate-200/60', 'p-3', 'text-[11px]', 'text-slate-600', 'space-y-1', 'md:col-span-3')}>
-              <div className={cn('font-semibold', 'text-slate-800')}>P-Median Spatial Location:</div>
-              <div>
-                Selects 2 optimal regional logistics/medical hubs among Baner, Wakad, Hinjewadi, and PCMC
-                to minimize aggregate travel distance to demand centers.
+            <>
+              <div className={cn('rounded-xl', 'bg-slate-50', 'border', 'border-slate-200/60', 'p-3', 'text-[11px]', 'text-slate-600', 'space-y-1', 'md:col-span-3')}>
+                <div className={cn('font-semibold', 'text-slate-800')}>PMRDA Regional Infrastructure EV Hubs & Depots:</div>
+                <div>
+                  Selects optimal regional logistics/medical hubs among Baner, Wakad, Hinjewadi, and PCMC
+                  to minimize aggregate travel distance to demand centers.
+                </div>
               </div>
-            </div>
+
+              <div className="space-y-1.5">
+                <div className={cn('flex', 'justify-between', 'text-xs')}>
+                  <span className={cn('font-medium', 'text-slate-700')}>Formulation Model:</span>
+                  <span className={cn('font-mono', 'text-[10px]', 'font-bold', 'text-indigo-600')}>
+                    {facilityFormulation === "full_p_median" ? "N = 20 Qubits (Joint y_i & x_ij)" : "N = 4 Qubits (M-Variable)"}
+                  </span>
+                </div>
+                <select
+                  value={facilityFormulation}
+                  onChange={(e) => setFacilityFormulation(e.target.value as any)}
+                  className={cn('w-full', 'rounded-lg', 'border', 'border-slate-200', 'bg-white', 'p-1.5', 'text-xs', 'font-semibold')}
+                >
+                  <option value="full_p_median">Complete Joint P-Median (N = M + M*D variables)</option>
+                  <option value="spatial_surrogate">Spatial Surrogate Heuristic (N = M variables)</option>
+                </select>
+                <p className={cn('text-[10px]', 'text-slate-500')}>
+                  {facilityFormulation === "full_p_median"
+                    ? "Jointly optimizes facility openings and exact demand assignments (max 20 qubits on CPU)."
+                    : "Fast surrogate clustering for large candidate topologies."}
+                </p>
+              </div>
+
+              <div className="space-y-1.5">
+                <div className={cn('flex', 'justify-between', 'text-xs')}>
+                  <span className={cn('font-medium', 'text-slate-700')}>Facilities to Open (k):</span>
+                  <span className={cn('font-mono', 'font-bold', 'text-blue-600')}>{facilityK} Hubs</span>
+                </div>
+                <input
+                  type="range"
+                  min={1}
+                  max={3}
+                  step={1}
+                  value={facilityK}
+                  onChange={(e) => setFacilityK(parseInt(e.target.value))}
+                  className={cn('w-full', 'accent-blue-600')}
+                />
+                <p className={cn('text-[10px]', 'text-slate-500')}>
+                  Target facility cardinality enforced via quadratic QUBO penalty.
+                </p>
+              </div>
+
+              <div className="space-y-1.5">
+                <div className={cn('flex', 'justify-between', 'text-xs')}>
+                  <span className={cn('font-medium', 'text-slate-700')}>Anti-Clustering Radius (R):</span>
+                  <span className={cn('font-mono', 'font-bold', 'text-blue-600')}>{facilityRedundancyKm.toFixed(1)} km</span>
+                </div>
+                <input
+                  type="range"
+                  min={1.0}
+                  max={8.0}
+                  step={0.5}
+                  value={facilityRedundancyKm}
+                  onChange={(e) => setFacilityRedundancyKm(parseFloat(e.target.value))}
+                  className={cn('w-full', 'accent-blue-600')}
+                />
+                <p className={cn('text-[10px]', 'text-slate-500')}>
+                  Penalizes co-location of hubs within spatial proximity threshold.
+                </p>
+              </div>
+
+              <div className="space-y-1.5">
+                <div className={cn('flex', 'justify-between', 'text-xs')}>
+                  <span className={cn('font-medium', 'text-slate-700')}>Capacity Limits:</span>
+                  <span className={cn('font-mono', 'font-bold', 'text-emerald-600')}>{facilityCapacityEnabled ? "Enforced" : "Unbounded"}</span>
+                </div>
+                <label className={cn('flex', 'items-center', 'gap-2', 'text-xs', 'text-slate-700', 'cursor-pointer', 'pt-1.5')}>
+                  <input
+                    type="checkbox"
+                    checked={facilityCapacityEnabled}
+                    onChange={(e) => setFacilityCapacityEnabled(e.target.checked)}
+                    className="rounded border-slate-300 text-blue-600 focus:ring-blue-500"
+                  />
+                  <span>Enforce Hub Capacities (5.0 - 8.0 Cr units)</span>
+                </label>
+              </div>
+
+              <div className={cn('flex', 'items-end', 'md:col-span-2')}>
+                <button
+                  onClick={handleRunFacilityLocation}
+                  disabled={isRunningFacility}
+                  className={cn('w-full', 'flex', 'items-center', 'justify-center', 'gap-1.5', 'rounded-xl', 'bg-blue-600', 'px-4', 'py-2.5', 'text-xs', 'font-semibold', 'text-white', 'shadow-xs', 'hover:bg-blue-700', 'disabled:opacity-50')}
+                >
+                  <Play className={cn('h-3.5', 'w-3.5')} />
+                  {isRunningFacility ? "Solving Facility Location..." : "Run 4-Way Facility Benchmark"}
+                </button>
+              </div>
+            </>
           )}
 
           {selectedProblem === "resource_allocation" && (
-            <div className={cn('rounded-xl', 'bg-slate-50', 'border', 'border-slate-200/60', 'p-3', 'text-[11px]', 'text-slate-600', 'space-y-1', 'md:col-span-3')}>
-              <div className={cn('font-semibold', 'text-slate-800')}>Bipartite Heavy Machinery Scheduling:</div>
-              <div>
-                Matches cranes, piling rigs, and excavators to foundation and core wall tasks across active sites.
+            <>
+              <div className={cn('rounded-xl', 'bg-slate-50', 'border', 'border-slate-200/60', 'p-3', 'text-[11px]', 'text-slate-600', 'space-y-1', 'md:col-span-3')}>
+                <div className={cn('font-semibold', 'text-slate-800')}>Bipartite Heavy Machinery Scheduling:</div>
+                <div>
+                  Matches specialized piling rigs, tower cranes, and excavators to active project foundation jobs under capacity constraints.
+                </div>
               </div>
-            </div>
+
+              <div className="space-y-1.5">
+                <div className={cn('flex', 'justify-between', 'text-xs')}>
+                  <span className={cn('font-medium', 'text-slate-700')}>Over-allocation Collision Penalty (P):</span>
+                  <span className={cn('font-mono', 'font-bold', 'text-blue-600')}>{resourcePenalty.toFixed(0)}</span>
+                </div>
+                <input
+                  type="range"
+                  min={50}
+                  max={500}
+                  step={25}
+                  value={resourcePenalty}
+                  onChange={(e) => setResourcePenalty(parseFloat(e.target.value))}
+                  className={cn('w-full', 'accent-blue-600')}
+                />
+                <p className={cn('text-[10px]', 'text-slate-500')}>
+                  Multiplier penalizing task collision or unassigned requirements.
+                </p>
+              </div>
+
+              <div className={cn('rounded-xl', 'bg-slate-50', 'border', 'border-slate-200/60', 'p-3', 'text-[11px]', 'text-slate-600', 'space-y-1')}>
+                <div className={cn('font-semibold', 'text-slate-800')}>Skill Compatibility:</div>
+                <div>Piling, Crane, and Excavator skill requirements are strictly mapped.</div>
+              </div>
+
+              <div className={cn('flex', 'items-end')}>
+                <button
+                  onClick={handleRunResourceAllocation}
+                  disabled={isRunningResource}
+                  className={cn('w-full', 'flex', 'items-center', 'justify-center', 'gap-1.5', 'rounded-xl', 'bg-blue-600', 'px-4', 'py-2.5', 'text-xs', 'font-semibold', 'text-white', 'shadow-xs', 'hover:bg-blue-700', 'disabled:opacity-50')}
+                >
+                  <Play className={cn('h-3.5', 'w-3.5')} />
+                  {isRunningResource ? "Scheduling Resources..." : "Run 4-Way Resource Benchmark"}
+                </button>
+              </div>
+            </>
           )}
         </div>
       </div>
@@ -910,6 +1130,364 @@ export default function QuantumOptimizationLab() {
           </div>
         )}
       </div>
+
+      {/* ── 5. FACILITY LOCATION 4-WAY BENCHMARK RESULTS ───────────────── */}
+      {facilityResult && (
+        <div className={cn('rounded-2xl', 'border', 'border-blue-200', 'bg-white', 'p-6', 'shadow-xs', 'space-y-6')}>
+          <div className={cn('flex', 'flex-col', 'md:flex-row', 'md:items-center', 'justify-between', 'gap-3', 'pb-4', 'border-b', 'border-slate-100')}>
+            <div>
+              <div className={cn('flex', 'items-center', 'gap-2')}>
+                <span className={cn('rounded-full', 'bg-blue-100', 'px-2.5', 'py-0.5', 'text-[10px]', 'font-bold', 'text-blue-700')}>
+                  {facilityResult.formulation === "full_p_median" ? "Full Joint P-Median Model" : "Spatial Surrogate Model"}
+                </span>
+                <span className={cn('rounded-full', 'bg-indigo-100', 'px-2.5', 'py-0.5', 'text-[10px]', 'font-bold', 'text-indigo-700', 'font-mono')}>
+                  N = {facilityResult.num_variables || (facilityResult.num_candidates + facilityResult.num_candidates * facilityResult.num_demands)} Qubits
+                </span>
+                <span className={cn('text-xs', 'font-mono', 'text-slate-500')}>ID: {facilityResult.optimization_id}</span>
+              </div>
+              <h3 className={cn('font-display', 'text-sm', 'font-bold', 'text-slate-900', 'mt-1')}>
+                {facilityResult.problem_name}
+              </h3>
+            </div>
+            <div className={cn('flex', 'items-center', 'gap-2')}>
+              <span className={cn('rounded-lg', 'bg-emerald-50', 'border', 'border-emerald-200', 'px-2.5', 'py-1', 'text-xs', 'font-bold', 'text-emerald-700')}>
+                Best Solver: {facilityResult.best_solver}
+              </span>
+            </div>
+          </div>
+
+          {/* Objective Breakdown & Mathematical Validation Cards */}
+          <div className={cn('grid', 'grid-cols-2', 'md:grid-cols-4', 'gap-3')}>
+            <div className={cn('rounded-xl', 'border', 'border-slate-200', 'bg-slate-50/60', 'p-3', 'space-y-1')}>
+              <div className={cn('text-[10px]', 'font-medium', 'text-slate-500', 'uppercase')}>Fixed Opening Cost (Σ f_i y_i)</div>
+              <div className={cn('font-mono', 'text-base', 'font-bold', 'text-slate-900')}>
+                ₹{facilityResult.best_solution.total_opening_cost.toFixed(2)} Cr
+              </div>
+              <div className={cn('text-[10px]', 'text-slate-500')}>For {facilityResult.best_solution.selected_facility_ids.length} opened hubs</div>
+            </div>
+
+            <div className={cn('rounded-xl', 'border', 'border-slate-200', 'bg-slate-50/60', 'p-3', 'space-y-1')}>
+              <div className={cn('text-[10px]', 'font-medium', 'text-slate-500', 'uppercase')}>Transport Cost (Σ d_j c_ij x_ij)</div>
+              <div className={cn('font-mono', 'text-base', 'font-bold', 'text-blue-600')}>
+                ₹{(facilityResult.best_solution.total_transport_cost ?? facilityResult.best_solution.total_demand_weighted_distance_km).toFixed(2)} Cr
+              </div>
+              <div className={cn('text-[10px]', 'text-slate-500')}>{facilityResult.num_demands} demand points served</div>
+            </div>
+
+            <div className={cn('rounded-xl', 'border', 'border-slate-200', 'bg-slate-50/60', 'p-3', 'space-y-1')}>
+              <div className={cn('text-[10px]', 'font-medium', 'text-slate-500', 'uppercase')}>Total Objective Cost</div>
+              <div className={cn('font-mono', 'text-base', 'font-bold', 'text-emerald-600')}>
+                ₹{facilityResult.best_solution.total_cost.toFixed(2)} Cr
+              </div>
+              <div className={cn('text-[10px]', 'text-slate-500')}>Global Minimized Energy</div>
+            </div>
+
+            <div className={cn('rounded-xl', 'border', 'border-slate-200', 'bg-slate-50/60', 'p-3', 'space-y-1')}>
+              <div className={cn('text-[10px]', 'font-medium', 'text-slate-500', 'uppercase')}>QUBO Energy & Feasibility</div>
+              <div className={cn('font-mono', 'text-base', 'font-bold', facilityResult.best_solution.is_feasible ? 'text-emerald-700' : 'text-red-700')}>
+                {facilityResult.best_solution.is_feasible ? "FEASIBLE" : "INFEASIBLE"}
+              </div>
+              <div className={cn('text-[10px]', 'text-slate-500', 'font-mono')}>
+                E = {facilityResult.best_solution.objective_value.toFixed(2)}
+              </div>
+            </div>
+          </div>
+
+          {/* Mathematical Constraint Audit Badges */}
+          <div className={cn('rounded-xl', 'bg-slate-50', 'p-3.5', 'border', 'border-slate-200/80', 'space-y-2')}>
+            <div className={cn('font-bold', 'text-slate-800', 'text-xs', 'flex', 'items-center', 'gap-1.5')}>
+              <ShieldCheck className={cn('h-3.5', 'w-3.5', 'text-emerald-600')} />
+              P-Median Mathematical Constraint Validation:
+            </div>
+            <div className={cn('grid', 'grid-cols-1', 'sm:grid-cols-4', 'gap-2', 'text-xs')}>
+              <div className={cn('rounded-lg', 'bg-white', 'p-2', 'border', 'border-slate-200')}>
+                <span className="text-slate-500">1. Cardinality (Σ y_i = {facilityResult.k_facilities}):</span>{" "}
+                <span className={cn('font-bold', facilityResult.best_solution.cardinality_violation === 0 ? 'text-emerald-600' : 'text-red-600')}>
+                  {facilityResult.best_solution.cardinality_violation === 0 ? "PASSED" : `VIOLATION (${facilityResult.best_solution.cardinality_violation})`}
+                </span>
+              </div>
+              <div className={cn('rounded-lg', 'bg-white', 'p-2', 'border', 'border-slate-200')}>
+                <span className="text-slate-500">2. Exclusivity (Σ x_ij = 1):</span>{" "}
+                <span className={cn('font-bold', (facilityResult.best_solution.unassigned_demands_count || 0) === 0 ? 'text-emerald-600' : 'text-red-600')}>
+                  {(facilityResult.best_solution.unassigned_demands_count || 0) === 0 ? "PASSED" : `UNASSIGNED (${facilityResult.best_solution.unassigned_demands_count})`}
+                </span>
+              </div>
+              <div className={cn('rounded-lg', 'bg-white', 'p-2', 'border', 'border-slate-200')}>
+                <span className="text-slate-500">3. Linking (x_ij ≤ y_i):</span>{" "}
+                <span className={cn('font-bold', (facilityResult.best_solution.closed_facility_assignments_count || 0) === 0 ? 'text-emerald-600' : 'text-red-600')}>
+                  {(facilityResult.best_solution.closed_facility_assignments_count || 0) === 0 ? "PASSED" : `BREACH (${facilityResult.best_solution.closed_facility_assignments_count})`}
+                </span>
+              </div>
+              <div className={cn('rounded-lg', 'bg-white', 'p-2', 'border', 'border-slate-200')}>
+                <span className="text-slate-500">4. Capacity (Load ≤ C_i):</span>{" "}
+                <span className={cn('font-bold', (facilityResult.best_solution.capacity_violation || 0) === 0 ? 'text-emerald-600' : 'text-red-600')}>
+                  {(facilityResult.best_solution.capacity_violation || 0) === 0 ? "PASSED" : `OVERFLOW (${facilityResult.best_solution.capacity_violation})`}
+                </span>
+              </div>
+            </div>
+          </div>
+
+          {/* Solvers Comparison Table */}
+          <div className="space-y-2">
+            <h4 className={cn('font-display', 'text-xs', 'font-bold', 'text-slate-800')}>Multi-Solver Benchmark (Identical P-Median QUBO):</h4>
+            <div className={cn('overflow-x-auto', 'border', 'border-slate-200', 'rounded-xl')}>
+              <table className={cn('w-full', 'text-left', 'text-xs', 'border-collapse')}>
+                <thead>
+                  <tr className={cn('bg-slate-50', 'border-b', 'border-slate-200', 'text-slate-600', 'font-medium')}>
+                    <th className="p-3">Solver</th>
+                    <th className="p-3">Type</th>
+                    <th className="p-3">Optimal Bitstring</th>
+                    <th className="p-3">Selected Hubs</th>
+                    <th className="p-3">Total Cost</th>
+                    <th className="p-3">Transport Cost</th>
+                    <th className="p-3">Feasible</th>
+                    <th className="p-3">Runtime</th>
+                  </tr>
+                </thead>
+                <tbody className={cn('divide-y', 'divide-slate-100', 'font-mono', 'text-[11px]')}>
+                  {facilityResult.solvers_evaluated.map((s, idx) => (
+                    <tr key={idx} className={s.is_feasible ? "bg-emerald-50/20" : "bg-red-50/10"}>
+                      <td className={cn('p-3', 'font-sans', 'font-bold', 'text-slate-900')}>{s.solver}</td>
+                      <td className={cn('p-3', 'font-sans', 'text-slate-600')}>{s.solver_type}</td>
+                      <td className={cn('p-3', 'text-blue-700', 'font-bold')}>|{s.optimal_bitstring}⟩</td>
+                      <td className={cn('p-3', 'font-sans', 'text-slate-800')}>{s.selected_facility_names.join(", ")}</td>
+                      <td className={cn('p-3', 'font-bold', 'text-slate-900')}>₹{s.total_cost.toFixed(2)} Cr</td>
+                      <td className="p-3">₹{(s.total_transport_cost ?? s.total_demand_weighted_distance_km).toFixed(2)} Cr</td>
+                      <td className="p-3">
+                        <span className={cn('rounded', 'px-1.5', 'py-0.5', 'text-[10px]', 'font-bold', s.is_feasible ? 'bg-emerald-100 text-emerald-800' : 'bg-red-100 text-red-800')}>
+                          {s.is_feasible ? "FEASIBLE" : `VIOLATION`}
+                        </span>
+                      </td>
+                      <td className="p-3 text-slate-600">{s.runtime_ms.toFixed(1)} ms</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          {/* Actual Demand Allocations Table */}
+          {facilityResult.demand_allocations && facilityResult.demand_allocations.length > 0 && (
+            <div className="space-y-2">
+              <h4 className={cn('font-display', 'text-xs', 'font-bold', 'text-slate-800')}>Actual Demand Assignments (from x_ij Decisions):</h4>
+              <div className={cn('overflow-x-auto', 'border', 'border-slate-200', 'rounded-xl')}>
+                <table className={cn('w-full', 'text-left', 'text-xs', 'border-collapse')}>
+                  <thead>
+                    <tr className={cn('bg-slate-50', 'border-b', 'border-slate-200', 'text-slate-600', 'font-medium')}>
+                      <th className="p-2.5">Demand Center</th>
+                      <th className="p-2.5">Weight (Units)</th>
+                      <th className="p-2.5">Assigned Facility Hub</th>
+                      <th className="p-2.5">Distance (km)</th>
+                      <th className="p-2.5">Transport Cost</th>
+                      <th className="p-2.5">Assignment Status</th>
+                    </tr>
+                  </thead>
+                  <tbody className={cn('divide-y', 'divide-slate-100', 'text-[11px]')}>
+                    {facilityResult.demand_allocations.map((alloc, aIdx) => (
+                      <tr key={aIdx} className="hover:bg-slate-50">
+                        <td className="p-2.5 font-bold text-slate-900">{alloc.demand_name}</td>
+                        <td className="p-2.5 font-mono">{alloc.demand_weight ?? "-"}</td>
+                        <td className="p-2.5 text-blue-700 font-semibold">{alloc.assigned_facility_name}</td>
+                        <td className="p-2.5 font-mono">{alloc.distance_km.toFixed(2)} km</td>
+                        <td className="p-2.5 font-mono">₹{(alloc.transport_cost ?? alloc.demand_cost ?? 0).toFixed(2)} Cr</td>
+                        <td className="p-2.5">
+                          <span className={cn('rounded', 'px-2', 'py-0.5', 'text-[10px]', 'font-bold', alloc.status === 'UNASSIGNED' ? 'bg-red-100 text-red-700' : 'bg-emerald-100 text-emerald-700')}>
+                            {alloc.status || "ASSIGNED"}
+                          </span>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+
+          {/* Facility Utilization Table */}
+          {facilityResult.facility_utilizations && facilityResult.facility_utilizations.length > 0 && (
+            <div className="space-y-2">
+              <h4 className={cn('font-display', 'text-xs', 'font-bold', 'text-slate-800')}>Facility Load & Capacity Utilization:</h4>
+              <div className={cn('grid', 'grid-cols-1', 'sm:grid-cols-2', 'md:grid-cols-4', 'gap-3')}>
+                {facilityResult.facility_utilizations.map((u, uIdx) => (
+                  <div key={uIdx} className={cn('rounded-xl', 'border', u.is_open ? (u.capacity_breached ? 'border-red-300 bg-red-50/40' : 'border-emerald-200 bg-emerald-50/40') : 'border-slate-200 bg-slate-50/40', 'p-3', 'text-xs')}>
+                    <div className="flex items-center justify-between">
+                      <span className="font-bold text-slate-900">{u.facility_name}</span>
+                      <span className={cn('rounded px-1.5 py-0.5 text-[9px] font-bold uppercase', u.is_open ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-200 text-slate-600')}>
+                        {u.is_open ? "OPEN" : "CLOSED"}
+                      </span>
+                    </div>
+                    <div className="mt-2 space-y-1 text-[11px] font-mono">
+                      <div className="flex justify-between text-slate-600">
+                        <span>Load / Cap:</span>
+                        <span className="font-bold">{u.total_demand_load} / {u.capacity ?? "∞"}</span>
+                      </div>
+                      <div className="flex justify-between text-slate-600">
+                        <span>Utilization:</span>
+                        <span className={cn('font-bold', u.capacity_breached ? 'text-red-600' : 'text-emerald-700')}>
+                          {u.utilization_pct != null ? `${u.utilization_pct}%` : "N/A"}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          <div className={cn('text-[10px]', 'text-slate-500', 'bg-slate-50', 'p-2.5', 'rounded-lg', 'border', 'border-slate-200/60')}>
+            {facilityResult.simulation_disclaimer}
+          </div>
+        </div>
+      )}
+
+      {/* ── 6. RESOURCE ALLOCATION 4-WAY BENCHMARK RESULTS ─────────────── */}
+      {resourceResult && (
+        <div className={cn('rounded-2xl', 'border', 'border-indigo-200', 'bg-white', 'p-6', 'shadow-xs', 'space-y-5')}>
+          <div className={cn('flex', 'flex-col', 'md:flex-row', 'md:items-center', 'justify-between', 'gap-3', 'pb-4', 'border-b', 'border-slate-100')}>
+            <div>
+              <div className={cn('flex', 'items-center', 'gap-2')}>
+                <span className={cn('rounded-full', 'bg-indigo-100', 'px-2.5', 'py-0.5', 'text-[10px]', 'font-bold', 'text-indigo-700')}>
+                  Resource Scheduling Benchmark
+                </span>
+                <span className={cn('text-xs', 'font-mono', 'text-slate-500')}>ID: {resourceResult.optimization_id}</span>
+              </div>
+              <h3 className={cn('font-display', 'text-sm', 'font-bold', 'text-slate-900', 'mt-1')}>
+                {resourceResult.problem_name}
+              </h3>
+            </div>
+            <div className={cn('flex', 'items-center', 'gap-2')}>
+              <span className={cn('rounded-lg', 'bg-emerald-50', 'border', 'border-emerald-200', 'px-2.5', 'py-1', 'text-xs', 'font-bold', 'text-emerald-700')}>
+                Best Solver: {resourceResult.best_solver}
+              </span>
+            </div>
+          </div>
+
+          {/* Solvers Comparison Table */}
+          <div className={cn('overflow-x-auto', 'border', 'border-slate-200', 'rounded-xl')}>
+            <table className={cn('w-full', 'text-left', 'text-xs', 'border-collapse')}>
+              <thead>
+                <tr className={cn('bg-slate-50', 'border-b', 'border-slate-200', 'text-slate-600', 'font-medium')}>
+                  <th className="p-3">Solver</th>
+                  <th className="p-3">Type</th>
+                  <th className="p-3">Optimal Bitstring</th>
+                  <th className="p-3">Tasks Assigned</th>
+                  <th className="p-3">Total Cost</th>
+                  <th className="p-3">Feasible</th>
+                  <th className="p-3">Overallocated</th>
+                  <th className="p-3">Runtime</th>
+                </tr>
+              </thead>
+              <tbody className={cn('divide-y', 'divide-slate-100', 'font-mono', 'text-[11px]')}>
+                {resourceResult.solvers_evaluated.map((s, idx) => (
+                  <tr key={idx} className={s.is_feasible ? "bg-emerald-50/20" : "bg-red-50/10"}>
+                    <td className={cn('p-3', 'font-sans', 'font-bold', 'text-slate-900')}>{s.solver}</td>
+                    <td className={cn('p-3', 'font-sans', 'text-slate-600')}>{s.solver_type}</td>
+                    <td className={cn('p-3', 'text-indigo-700', 'font-bold')}>|{s.optimal_bitstring}⟩</td>
+                    <td className="p-3">{s.assigned_tasks_count} / {resourceResult.num_tasks}</td>
+                    <td className={cn('p-3', 'font-bold', 'text-slate-900')}>₹{s.total_cost.toLocaleString()}</td>
+                    <td className="p-3">
+                      <span className={cn('rounded', 'px-1.5', 'py-0.5', 'text-[10px]', 'font-bold', s.is_feasible ? 'bg-emerald-100 text-emerald-800' : 'bg-red-100 text-red-800')}>
+                        {s.is_feasible ? "FEASIBLE" : "INFEASIBLE"}
+                      </span>
+                    </td>
+                    <td className="p-3">{s.overallocated_resources_count} units</td>
+                    <td className="p-3 text-slate-600">{s.runtime_ms.toFixed(1)} ms</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+
+          {/* Task Assignments */}
+          <div className="space-y-2">
+            <h4 className={cn('font-display', 'text-xs', 'font-bold', 'text-slate-800')}>Optimal Equipment Allocations:</h4>
+            <div className={cn('grid', 'grid-cols-1', 'sm:grid-cols-3', 'gap-3')}>
+              {resourceResult.task_assignments.map((task) => (
+                <div key={task.task_id} className={cn('rounded-xl', 'border', 'border-indigo-100', 'bg-indigo-50/40', 'p-3', 'text-xs')}>
+                  <div className={cn('font-bold', 'text-indigo-950')}>{task.task_name}</div>
+                  <div className={cn('text-indigo-700', 'text-[11px]', 'mt-1')}>
+                    Assigned: <span className="font-semibold">{task.assigned_resource_name}</span>
+                  </div>
+                  <div className={cn('text-slate-600', 'text-[10px]', 'mt-0.5')}>
+                    Duration: {task.duration_hours}h • Rate: ₹{task.hourly_rate}/h
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <div className={cn('text-[10px]', 'text-slate-500', 'bg-slate-50', 'p-2.5', 'rounded-lg', 'border', 'border-slate-200/60')}>
+            {resourceResult.simulation_disclaimer}
+          </div>
+        </div>
+      )}
+
+      {/* ── 7. PERSISTED OPTIMIZATION EXPERIMENTS LEDGER ──────────────── */}
+      {persistedExperiments.length > 0 && (
+        <div className={cn('rounded-2xl', 'border', 'border-slate-200/80', 'bg-white', 'p-6', 'shadow-xs', 'space-y-4')}>
+          <div className={cn('flex', 'items-center', 'justify-between', 'pb-3', 'border-b', 'border-slate-100')}>
+            <div>
+              <h3 className={cn('font-display', 'text-sm', 'font-bold', 'text-slate-900', 'flex', 'items-center', 'gap-2')}>
+                <ShieldCheck className={cn('h-4', 'w-4', 'text-emerald-600')} />
+                Immutable Experiment Ledger & Provenance (SQLite WAL)
+              </h3>
+              <p className={cn('text-xs', 'text-slate-500')}>
+                Historical quantum and classical optimization runs with SHA-256 reproducibility fingerprints
+              </p>
+            </div>
+          </div>
+
+          <div className={cn('overflow-x-auto', 'border', 'border-slate-200', 'rounded-xl')}>
+            <table className={cn('w-full', 'text-left', 'text-xs', 'border-collapse')}>
+              <thead>
+                <tr className={cn('bg-slate-50', 'border-b', 'border-slate-200', 'text-slate-600', 'font-medium')}>
+                  <th className="p-3">Experiment ID</th>
+                  <th className="p-3">Scenario</th>
+                  <th className="p-3">Type</th>
+                  <th className="p-3">Best Solver</th>
+                  <th className="p-3">Objective</th>
+                  <th className="p-3">Fingerprint</th>
+                  <th className="p-3">Timestamp</th>
+                  <th className="p-3">Export</th>
+                </tr>
+              </thead>
+              <tbody className={cn('divide-y', 'divide-slate-100', 'font-mono', 'text-[11px]')}>
+                {persistedExperiments.slice(0, 8).map((exp, idx) => (
+                  <tr key={idx} className="hover:bg-slate-50/50">
+                    <td className={cn('p-3', 'font-bold', 'text-slate-800')}>{exp.experiment_id}</td>
+                    <td className={cn('p-3', 'font-sans', 'text-slate-700')}>{exp.problem_name}</td>
+                    <td className={cn('p-3', 'font-sans', 'text-slate-500')}>{exp.experiment_type}</td>
+                    <td className={cn('p-3', 'font-sans', 'text-emerald-700', 'font-semibold')}>{exp.best_solver}</td>
+                    <td className={cn('p-3', 'font-bold', 'text-slate-900')}>{exp.best_objective}</td>
+                    <td className={cn('p-3', 'text-slate-400')}>{exp.reproducibility_hash ? exp.reproducibility_hash.slice(0, 10) + "..." : "N/A"}</td>
+                    <td className={cn('p-3', 'text-slate-500')}>{exp.created_at}</td>
+                    <td className="p-3">
+                      <div className="flex items-center gap-2">
+                        <a
+                          href={`http://localhost:8000/api/quantum/optimization/experiments/${exp.experiment_id}/export/json`}
+                          target="_blank"
+                          rel="noreferrer"
+                          className={cn('rounded', 'bg-slate-100', 'hover:bg-slate-200', 'px-2', 'py-0.5', 'text-[10px]', 'text-slate-700', 'font-sans', 'font-medium')}
+                        >
+                          JSON
+                        </a>
+                        <a
+                          href={`http://localhost:8000/api/quantum/optimization/experiments/${exp.experiment_id}/export/csv`}
+                          target="_blank"
+                          rel="noreferrer"
+                          className={cn('rounded', 'bg-slate-100', 'hover:bg-slate-200', 'px-2', 'py-0.5', 'text-[10px]', 'text-slate-700', 'font-sans', 'font-medium')}
+                        >
+                          CSV
+                        </a>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

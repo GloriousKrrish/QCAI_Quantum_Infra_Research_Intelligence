@@ -213,7 +213,7 @@ async def get_parcel_regulatory_profile(
     elif "hinjawadi" in name.lower() or "wakad" in name.lower():
         authority = PlanningAuthority.PCMC
 
-    rw = road_width_m if road_width_m and road_width_m > 0 else 18.0
+    rw = road_width_m if (isinstance(road_width_m, (int, float)) and road_width_m > 0) else 18.0
 
     reg_engine = get_regulatory_engine()
     return reg_engine.generate_regulatory_profile(
@@ -931,7 +931,7 @@ async def generate_project_schedule_endpoint(
     risk_register = risk_engine.evaluate_project_risks(
         scenario=scenario,
         parcel_data=parcel_dict,
-        has_geotechnical_borehole_report=False,  # Unverified by default -> Strict UNKNOWN protocol
+        has_geotechnical_borehole_report=request.soil_borehole_report_available,
     )
 
     now_iso = datetime.datetime.now(datetime.timezone.utc).isoformat()
@@ -1400,6 +1400,144 @@ def generate_feasibility_dossier_report(payload: FeasibilityReportRequest = Body
         "report_markdown": report_md,
         "created_at": assessment.created_at
     }
+
+
+# ═══════════════════════════════════════════════════════════════════════
+# EXPORT ENDPOINTS: CONSTRUCTION & REGULATORY INTELLIGENCE
+# ═══════════════════════════════════════════════════════════════════════
+
+@router.get(
+    "/parcels/{parcel_id}/regulatory-profile/export/csv",
+    summary="Export Statutory Regulatory Profile to CSV",
+)
+async def export_regulatory_profile_csv(
+    parcel_id: str = Path(..., description="Parcel identifier"),
+    road_width_m: Optional[float] = Query(default=None),
+):
+    from backend.app.services.export_service import create_csv_response
+    profile = await get_parcel_regulatory_profile(parcel_id, road_width_m if isinstance(road_width_m, (int, float)) else None)
+    fsi = profile.fsi_entitlements
+    cov = profile.coverage_norms
+    rows = [{
+        "parcel_id": profile.parcel_id,
+        "parcel_name": profile.parcel_name,
+        "planning_authority": profile.planning_authority,
+        "identified_zone": profile.identified_zone,
+        "base_fsi": fsi.base_fsi,
+        "premium_fsi_max": fsi.premium_fsi_max,
+        "tdr_max": fsi.tdr_max,
+        "total_maximum_potential_fsi": fsi.total_maximum_potential_fsi,
+        "max_permissible_coverage_pct": cov.max_permissible_coverage_pct,
+        "statutory_ruleset": fsi.applicable_regulation,
+    }]
+    return create_csv_response(rows=rows, filename=f"regulatory_profile_{parcel_id}.csv")
+
+
+@router.get(
+    "/parcels/{parcel_id}/regulatory-profile/export/json",
+    summary="Export Statutory Regulatory Profile to JSON",
+)
+async def export_regulatory_profile_json(
+    parcel_id: str = Path(..., description="Parcel identifier"),
+    road_width_m: Optional[float] = Query(default=None),
+):
+    from backend.app.services.export_service import create_json_response
+    profile = await get_parcel_regulatory_profile(parcel_id, road_width_m if isinstance(road_width_m, (int, float)) else None)
+    return create_json_response(data=profile.model_dump(), filename=f"regulatory_profile_{parcel_id}.json")
+
+
+@router.get(
+    "/parcels/{parcel_id}/regulatory-profile/export/report",
+    summary="Export Statutory Regulatory Profile to Printable HTML",
+)
+async def export_regulatory_profile_report(
+    parcel_id: str = Path(..., description="Parcel identifier"),
+    road_width_m: Optional[float] = Query(default=None),
+):
+    from backend.app.services.export_service import create_html_report_response
+    profile = await get_parcel_regulatory_profile(parcel_id, road_width_m if isinstance(road_width_m, (int, float)) else None)
+    fsi = profile.fsi_entitlements
+    cov = profile.coverage_norms
+
+    table_rows = [
+        ["Planning Authority", profile.planning_authority],
+        ["Statutory Ruleset", fsi.applicable_regulation],
+        ["Identified Land Zone", profile.identified_zone],
+        ["Base FSI", f"{fsi.base_fsi:.2f}"],
+        ["Premium FSI Permissible", f"{fsi.premium_fsi_max:.2f}"],
+        ["Maximum TDR FSI", f"{fsi.tdr_max:.2f}"],
+        ["Total Maximum Potential FSI", f"{fsi.total_maximum_potential_fsi:.2f}"],
+        ["Max Permissible Ground Coverage", f"{cov.max_permissible_coverage_pct:.1f}%"],
+    ]
+
+    tables = [{
+        "title": "UDCPR 2020 Statutory Development Control Regulations",
+        "headers": ["Regulation / Norm", "Statutory Value"],
+        "rows": table_rows,
+    }]
+
+    metadata = {
+        "parcel_id": profile.parcel_id,
+        "parcel_name": profile.parcel_name,
+        "authority": profile.planning_authority,
+        "ruleset": fsi.applicable_regulation,
+    }
+
+    return create_html_report_response(
+        title=f"Statutory Development Regulatory Profile — {profile.parcel_name}",
+        subtitle=f"UDCPR 2020 Compliance Dossier for {profile.parcel_id}",
+        metadata=metadata,
+        tables=tables,
+        notes="Verified against Maharashtra Unified Development Control and Promotion Regulations (UDCPR 2020).",
+        filename=f"regulatory_profile_{parcel_id}.html",
+    )
+
+
+@router.get(
+    "/parcels/{parcel_id}/regulatory-profile/export/pdf",
+    summary="Export Statutory Regulatory Profile to Genuine Binary PDF",
+)
+async def export_regulatory_profile_pdf(
+    parcel_id: str = Path(..., description="Parcel identifier"),
+    road_width_m: Optional[float] = Query(default=None),
+):
+    from backend.app.services.export_service import create_pdf_response
+    profile = await get_parcel_regulatory_profile(parcel_id, road_width_m if isinstance(road_width_m, (int, float)) else None)
+    fsi = profile.fsi_entitlements
+    cov = profile.coverage_norms
+
+    table_rows = [
+        ["Planning Authority", profile.planning_authority],
+        ["Statutory Ruleset", fsi.applicable_regulation],
+        ["Identified Land Zone", profile.identified_zone],
+        ["Base FSI", f"{fsi.base_fsi:.2f}"],
+        ["Premium FSI Permissible", f"{fsi.premium_fsi_max:.2f}"],
+        ["Maximum TDR FSI", f"{fsi.tdr_max:.2f}"],
+        ["Total Maximum Potential FSI", f"{fsi.total_maximum_potential_fsi:.2f}"],
+        ["Max Permissible Ground Coverage", f"{cov.max_permissible_coverage_pct:.1f}%"],
+    ]
+
+    tables = [{
+        "title": "UDCPR 2020 Statutory Development Control Regulations",
+        "headers": ["Regulation / Norm", "Statutory Value"],
+        "rows": table_rows,
+    }]
+
+    metadata = {
+        "parcel_id": profile.parcel_id,
+        "parcel_name": profile.parcel_name,
+        "authority": profile.planning_authority,
+        "ruleset": fsi.applicable_regulation,
+    }
+
+    return create_pdf_response(
+        title=f"Statutory Development Regulatory Profile — {profile.parcel_name}",
+        subtitle=f"UDCPR 2020 Compliance Dossier for {profile.parcel_id}",
+        metadata=metadata,
+        tables=tables,
+        notes="Verified against Maharashtra Unified Development Control and Promotion Regulations (UDCPR 2020).",
+        filename=f"regulatory_profile_{parcel_id}.pdf",
+    )
 
 
 

@@ -4,7 +4,7 @@ API routes for quantum optimization and benchmarking.
 
 from __future__ import annotations
 
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional, Tuple, Union
 import numpy as np
 from fastapi import APIRouter, HTTPException, Path
 
@@ -31,6 +31,10 @@ from backend.app.models.schemas import (
     TomographyRequest,
 )
 from backend.app.engines.real_estate.land_intelligence import get_all_parcels
+from backend.app.engines.quantum_core.portfolio_workflow import (
+    LandPortfolioOptimizationRequest,
+    QuantumLandPortfolioOptimizer,
+)
 from backend.app.engines.quantum.qaoa_optimizer import (
     build_qubo_matrix,
     decode_solution,
@@ -418,17 +422,649 @@ async def benchmark(
 @router.post(
     "/portfolio/optimize",
     summary="Execute Interactive Quantum Land Portfolio Optimization",
-    description="Accepts user-specified candidate parcels, budget cap, and incompatibility exclusions to solve via QAOA & classical baselines on Aer simulator.",
+    description="Accepts user-specified candidate parcels (as string IDs, full objects, or empty for all), budget cap, and incompatibility exclusions to solve via QAOA & classical baselines on Aer simulator.",
 )
 async def optimize_portfolio_interactive(
-    req: Dict[str, Any],
+    req: LandPortfolioOptimizationRequest,
 ) -> Dict[str, Any]:
     """Execute Interactive Land Portfolio Optimization workflow."""
-    from backend.app.engines.quantum_core.portfolio_workflow import (
-        QuantumLandPortfolioOptimizer,
-        LandPortfolioOptimizationRequest,
-    )
-    parsed = LandPortfolioOptimizationRequest(**req)
-    res = QuantumLandPortfolioOptimizer.execute_workflow(parsed)
+    res = QuantumLandPortfolioOptimizer.execute_workflow(req)
     return res.model_dump()
+
+
+# ═══════════════════════════════════════════════════════════════════════
+# MODULE EXPORTS: QUANTUM BENCHMARK & OPTIMIZATION
+# ═══════════════════════════════════════════════════════════════════════
+
+@router.get(
+    "/benchmark/{budget_crore}/export/csv",
+    summary="Export Benchmark Comparison to CSV",
+)
+async def export_benchmark_csv(
+    budget_crore: float = Path(..., gt=0, description="Budget in ₹ Crore"),
+):
+    from backend.app.services.export_service import create_csv_response
+    parcels = get_all_parcels()
+    comparison, _ = run_benchmark(parcels, budget_crore)
+
+    rows = []
+    # QAOA row
+    q = comparison.qaoa_result
+    qd = comparison.qaoa_decoded
+    rows.append({
+        "solver": "QAOA (Qiskit Aer)",
+        "solver_type": "QUANTUM",
+        "runtime_ms": q.execution_time_ms,
+        "optimal_value": q.optimal_value,
+        "optimal_bitstring": q.optimal_bitstring,
+        "circuit_depth": q.circuit_depth,
+        "num_qubits": q.num_qubits,
+        "total_cost_crore": qd.total_cost_crore,
+        "total_utility": qd.total_utility,
+        "is_budget_compliant": qd.budget_compliant,
+        "selected_parcels": "; ".join(qd.selected_parcels),
+        "approximation_ratio": comparison.approximation_ratio,
+    })
+
+    # Classical baselines
+    cd = comparison.classical_decoded
+    for c in comparison.classical_results:
+        rows.append({
+            "solver": c.method.title(),
+            "solver_type": "CLASSICAL",
+            "runtime_ms": c.execution_time_ms,
+            "optimal_value": c.optimal_value,
+            "optimal_bitstring": c.optimal_solution,
+            "circuit_depth": 0,
+            "num_qubits": 0,
+            "total_cost_crore": cd.total_cost_crore if "brute" in c.method else 0.0,
+            "total_utility": cd.total_utility if "brute" in c.method else 0.0,
+            "is_budget_compliant": cd.budget_compliant,
+            "selected_parcels": "; ".join(cd.selected_parcels),
+            "approximation_ratio": 1.0 if "brute" in c.method else 0.0,
+        })
+
+    return create_csv_response(
+        rows=rows,
+        filename=f"quantum_benchmark_{budget_crore:.0f}cr.csv",
+    )
+
+
+@router.get(
+    "/benchmark/{budget_crore}/export/json",
+    summary="Export Benchmark Comparison to JSON",
+)
+async def export_benchmark_json(
+    budget_crore: float = Path(..., gt=0, description="Budget in ₹ Crore"),
+):
+    from backend.app.services.export_service import create_json_response
+    parcels = get_all_parcels()
+    comparison, _ = run_benchmark(parcels, budget_crore)
+    return create_json_response(
+        data=comparison.model_dump(),
+        filename=f"quantum_benchmark_{budget_crore:.0f}cr.json",
+    )
+
+
+@router.get(
+    "/benchmark/{budget_crore}/export/report",
+    summary="Export Benchmark Comparison to Printable HTML Dossier",
+)
+async def export_benchmark_report(
+    budget_crore: float = Path(..., gt=0, description="Budget in ₹ Crore"),
+):
+    from backend.app.services.export_service import create_html_report_response
+    parcels = get_all_parcels()
+    comparison, _ = run_benchmark(parcels, budget_crore)
+
+    q = comparison.qaoa_result
+    qd = comparison.qaoa_decoded
+    cd = comparison.classical_decoded
+
+    table_rows = [
+        [
+            "QAOA (Qiskit Aer)",
+            "QUANTUM",
+            f"{q.execution_time_ms:.1f} ms",
+            f"₹{qd.total_cost_crore:.2f} Cr",
+            f"{qd.total_utility:.2f}",
+            f"{comparison.approximation_ratio:.3f}",
+            ", ".join(qd.selected_parcels),
+            "YES" if qd.budget_compliant else "NO",
+        ]
+    ]
+
+    for c in comparison.classical_results:
+        table_rows.append([
+            c.method.title(),
+            "CLASSICAL",
+            f"{c.execution_time_ms:.1f} ms",
+            f"₹{cd.total_cost_crore:.2f} Cr" if "brute" in c.method else "—",
+            f"{cd.total_utility:.2f}" if "brute" in c.method else "—",
+            "1.000" if "brute" in c.method else "—",
+            ", ".join(cd.selected_parcels) if "brute" in c.method else "—",
+            "YES" if cd.budget_compliant else "NO",
+        ])
+
+    tables = [{
+        "title": "Quantum vs. Classical Solver Performance Comparison",
+        "headers": ["Algorithm", "Type", "Runtime", "Total Cost", "Utility Score", "Approx Ratio", "Selected Parcels", "Budget Compliant"],
+        "rows": table_rows,
+    }]
+
+    metadata = {
+        "budget_crore": f"₹{budget_crore:.2f} Cr",
+        "parcels_evaluated": len(parcels),
+        "approximation_ratio": f"{comparison.approximation_ratio:.3f}",
+        "budget_compliance": "COMPLIANT" if comparison.budget_compliance else "EXCEEDED",
+    }
+
+    notes = (
+        f"Benchmark executed across {len(parcels)} candidate parcels with budget cap ₹{budget_crore:.2f} Cr. "
+        f"QAOA achieved approximation ratio of {comparison.approximation_ratio:.3f} relative to exact classical solver."
+    )
+
+    return create_html_report_response(
+        title="Quantum Solver Benchmark Audit Dossier",
+        subtitle=f"Comparative Performance Analysis at ₹{budget_crore:.2f} Cr Budget",
+        metadata=metadata,
+        tables=tables,
+        notes=notes,
+        filename=f"benchmark_report_{budget_crore:.0f}cr.html",
+    )
+
+
+@router.get(
+    "/benchmark/{budget_crore}/export/pdf",
+    summary="Export Quantum Benchmark Results to Genuine Binary PDF",
+)
+async def export_quantum_benchmark_pdf(
+    budget_crore: float = Path(..., gt=0, le=50000),
+):
+    from backend.app.services.export_service import create_pdf_response
+    parcels = get_all_parcels()
+    comparison, _ = run_benchmark(parcels, budget_crore)
+
+    q = comparison.qaoa_result
+    qd = comparison.qaoa_decoded
+    cd = comparison.classical_decoded
+
+    table_rows = [
+        [
+            "QAOA (Qiskit Aer)",
+            "QUANTUM",
+            f"{q.execution_time_ms:.1f} ms",
+            f"₹{qd.total_cost_crore:.2f} Cr",
+            f"{qd.total_utility:.2f}",
+            f"{comparison.approximation_ratio:.3f}",
+            ", ".join(qd.selected_parcels),
+            "YES" if qd.budget_compliant else "NO",
+        ]
+    ]
+
+    for c in comparison.classical_results:
+        table_rows.append([
+            c.method.title(),
+            "CLASSICAL",
+            f"{c.execution_time_ms:.1f} ms",
+            f"₹{cd.total_cost_crore:.2f} Cr" if "brute" in c.method else "—",
+            f"{cd.total_utility:.2f}" if "brute" in c.method else "—",
+            "1.000" if "brute" in c.method else "—",
+            ", ".join(cd.selected_parcels) if "brute" in c.method else "—",
+            "YES" if cd.budget_compliant else "NO",
+        ])
+
+    tables = [{
+        "title": "Quantum vs. Classical Solver Performance Comparison",
+        "headers": ["Algorithm", "Type", "Runtime", "Total Cost", "Utility Score", "Approx Ratio", "Selected Parcels", "Budget Compliant"],
+        "rows": table_rows,
+    }]
+
+    metadata = {
+        "budget_crore": f"₹{budget_crore:.2f} Cr",
+        "parcels_evaluated": len(parcels),
+        "approximation_ratio": f"{comparison.approximation_ratio:.3f}",
+        "budget_compliance": "COMPLIANT" if comparison.budget_compliance else "EXCEEDED",
+    }
+
+    notes = (
+        f"Benchmark executed across {len(parcels)} candidate parcels with budget cap ₹{budget_crore:.2f} Cr. "
+        f"QAOA achieved approximation ratio of {comparison.approximation_ratio:.3f} relative to exact classical solver."
+    )
+
+    return create_pdf_response(
+        title="Quantum Solver Benchmark Audit Dossier",
+        subtitle=f"Comparative Performance Analysis at ₹{budget_crore:.2f} Cr Budget",
+        metadata=metadata,
+        tables=tables,
+        notes=notes,
+        filename=f"benchmark_report_{budget_crore:.0f}cr.pdf",
+    )
+
+
+@router.post(
+    "/portfolio/optimize/export/csv",
+    summary="Export Interactive Optimization Results to CSV",
+)
+async def export_portfolio_optimization_csv(
+    req: LandPortfolioOptimizationRequest,
+):
+    from backend.app.services.export_service import create_csv_response
+    res = QuantumLandPortfolioOptimizer.execute_workflow(req)
+
+    rows = []
+    # QAOA row
+    q_sol = res.qaoa_solution
+    rows.append({
+        "workflow_id": res.workflow_id,
+        "solver": "QAOA (Qiskit Aer)",
+        "solver_type": "QUANTUM",
+        "total_cost_crore": q_sol.total_cost_crore,
+        "total_expected_return_crore": q_sol.total_expected_return_crore,
+        "net_profit_crore": q_sol.net_profit_crore,
+        "roi_percent": q_sol.roi_percent,
+        "budget_utilized_percent": q_sol.budget_utilized_percent,
+        "is_feasible": q_sol.is_budget_feasible and q_sol.is_incompatibility_feasible,
+        "selected_parcels": "; ".join(p.name for p in q_sol.selected_parcels),
+    })
+
+    # Classical comparisons
+    for c in res.classical_comparisons:
+        net_profit = round(c.total_return_crore - c.total_cost_crore, 2)
+        roi = round((net_profit / c.total_cost_crore) * 100.0, 1) if c.total_cost_crore > 0 else 0.0
+        budget_pct = round((c.total_cost_crore / req.budget_crore) * 100.0, 1)
+        rows.append({
+            "workflow_id": res.workflow_id,
+            "solver": c.solver_name,
+            "solver_type": c.solver_type,
+            "total_cost_crore": c.total_cost_crore,
+            "total_expected_return_crore": c.total_return_crore,
+            "net_profit_crore": net_profit,
+            "roi_percent": roi,
+            "budget_utilized_percent": budget_pct,
+            "is_feasible": c.is_feasible,
+            "selected_parcels": "; ".join(c.selected_parcel_names),
+        })
+
+    return create_csv_response(
+        rows=rows,
+        filename=f"portfolio_optimization_{res.workflow_id}.csv",
+    )
+
+
+@router.post(
+    "/portfolio/optimize/export/report",
+    summary="Export Interactive Optimization Results to Printable HTML Dossier",
+)
+async def export_portfolio_optimization_report(
+    req: LandPortfolioOptimizationRequest,
+):
+    from backend.app.services.export_service import create_html_report_response
+    res = QuantumLandPortfolioOptimizer.execute_workflow(req)
+
+    q_sol = res.qaoa_solution
+    table_rows = [
+        [
+            "QAOA (Qiskit Aer)",
+            "QUANTUM",
+            f"₹{q_sol.total_cost_crore:.2f} Cr",
+            f"₹{q_sol.total_expected_return_crore:.2f} Cr",
+            f"{q_sol.roi_percent:.1f}%",
+            f"{q_sol.budget_utilized_percent:.1f}%",
+            ", ".join(p.name for p in q_sol.selected_parcels),
+            "YES" if (q_sol.is_budget_feasible and q_sol.is_incompatibility_feasible) else "NO",
+        ]
+    ]
+
+    for c in res.classical_comparisons:
+        roi = round(((c.total_return_crore - c.total_cost_crore) / c.total_cost_crore) * 100.0, 1) if c.total_cost_crore > 0 else 0.0
+        budget_pct = round((c.total_cost_crore / req.budget_crore) * 100.0, 1)
+        table_rows.append([
+            c.solver_name,
+            c.solver_type,
+            f"₹{c.total_cost_crore:.2f} Cr",
+            f"₹{c.total_return_crore:.2f} Cr",
+            f"{roi:.1f}%",
+            f"{budget_pct:.1f}%",
+            ", ".join(c.selected_parcel_names),
+            "YES" if c.is_feasible else "NO",
+        ])
+
+    tables = [{
+        "title": "Quantum vs Classical Portfolio Allocation Comparison",
+        "headers": ["Algorithm", "Type", "Cost", "Return", "ROI", "Budget %", "Selected Parcels", "Feasible"],
+        "rows": table_rows,
+    }]
+
+    metadata = {
+        "workflow_id": res.workflow_id,
+        "parcels_evaluated": res.input_summary.get("parcels_evaluated", 0),
+        "budget_cap": f"₹{req.budget_crore:.2f} Cr",
+        "qaoa_depth_p": req.qaoa_depth_p,
+        "reproducibility_hash": res.reproducibility_hash[:16] + "...",
+    }
+
+    notes = (
+        f"Workflow {res.workflow_id} evaluated {res.input_summary.get('parcels_evaluated', 0)} candidate parcels. "
+        f"QAOA circuit executed p={req.qaoa_depth_p} with {req.qaoa_shots} shots. "
+        f"Budget feasible: {q_sol.is_budget_feasible}. Incompatibility constraints respected: {q_sol.is_incompatibility_feasible}."
+    )
+
+    return create_html_report_response(
+        title="Quantum Land Portfolio Optimization Dossier",
+        subtitle=f"Workflow {res.workflow_id} Evaluation",
+        metadata=metadata,
+        tables=tables,
+        notes=notes,
+        filename=f"portfolio_optimization_{res.workflow_id}.html",
+    )
+
+
+@router.post(
+    "/portfolio/optimize/export/json",
+    summary="Export Interactive Optimization Results to JSON",
+)
+async def export_portfolio_optimization_json(
+    req: LandPortfolioOptimizationRequest,
+):
+    from backend.app.services.export_service import create_json_response
+    res = QuantumLandPortfolioOptimizer.execute_workflow(req)
+    return create_json_response(
+        data=res.model_dump(),
+        filename=f"portfolio_optimization_{res.workflow_id}.json",
+    )
+
+
+@router.post(
+    "/portfolio/optimize/export/pdf",
+    summary="Export Interactive Optimization Results to Genuine Binary PDF",
+)
+async def export_portfolio_optimization_pdf(
+    req: LandPortfolioOptimizationRequest,
+):
+    from backend.app.services.export_service import create_pdf_response
+    res = QuantumLandPortfolioOptimizer.execute_workflow(req)
+
+    q_sol = res.qaoa_solution
+    table_rows = [
+        [
+            "QAOA (Qiskit Aer)",
+            "QUANTUM",
+            f"₹{q_sol.total_cost_crore:.2f} Cr",
+            f"₹{q_sol.total_expected_return_crore:.2f} Cr",
+            f"{q_sol.roi_percent:.1f}%",
+            f"{q_sol.budget_utilized_percent:.1f}%",
+            ", ".join(p.name for p in q_sol.selected_parcels),
+            "YES" if (q_sol.is_budget_feasible and q_sol.is_incompatibility_feasible) else "NO",
+        ]
+    ]
+
+    for c in res.classical_comparisons:
+        roi = round(((c.total_return_crore - c.total_cost_crore) / c.total_cost_crore) * 100.0, 1) if c.total_cost_crore > 0 else 0.0
+        budget_pct = round((c.total_cost_crore / req.budget_crore) * 100.0, 1)
+        table_rows.append([
+            c.solver_name,
+            c.solver_type,
+            f"₹{c.total_cost_crore:.2f} Cr",
+            f"₹{c.total_return_crore:.2f} Cr",
+            f"{roi:.1f}%",
+            f"{budget_pct:.1f}%",
+            ", ".join(c.selected_parcel_names),
+            "YES" if c.is_feasible else "NO",
+        ])
+
+    tables = [{
+        "title": "Quantum vs Classical Portfolio Allocation Comparison",
+        "headers": ["Algorithm", "Type", "Cost", "Return", "ROI", "Budget %", "Selected Parcels", "Feasible"],
+        "rows": table_rows,
+    }]
+
+    metadata = {
+        "workflow_id": res.workflow_id,
+        "parcels_evaluated": res.input_summary.get("parcels_evaluated", 0),
+        "budget_cap": f"₹{req.budget_crore:.2f} Cr",
+        "qaoa_depth_p": req.qaoa_depth_p,
+        "reproducibility_hash": res.reproducibility_hash[:16] + "...",
+    }
+
+    notes = (
+        f"Workflow {res.workflow_id} evaluated {res.input_summary.get('parcels_evaluated', 0)} candidate parcels. "
+        f"QAOA circuit executed p={req.qaoa_depth_p} with {req.qaoa_shots} shots. "
+        f"Budget feasible: {q_sol.is_budget_feasible}. Incompatibility constraints respected: {q_sol.is_incompatibility_feasible}."
+    )
+
+    return create_pdf_response(
+        title="Quantum Land Portfolio Optimization Dossier",
+        subtitle=f"Workflow {res.workflow_id} Evaluation",
+        metadata=metadata,
+        tables=tables,
+        notes=notes,
+        filename=f"portfolio_optimization_{res.workflow_id}.pdf",
+    )
+
+
+# ═══════════════════════════════════════════════════════════════════════
+# 4. QUANTUM FACILITY LOCATION & RESOURCE ALLOCATION OPTIMIZATION
+# ═══════════════════════════════════════════════════════════════════════
+
+from backend.app.engines.quantum_core.facility_location_workflow import (
+    FacilityLocationCandidateInput,
+    FacilityLocationDemandInput,
+    FacilityLocationOptimizationRequest,
+    FacilityLocationOptimizationResponse,
+    QuantumFacilityLocationOptimizer,
+)
+from backend.app.engines.quantum_core.resource_allocation_workflow import (
+    ResourceAllocationTaskInput,
+    ResourceAllocationResourceInput,
+    ResourceAllocationOptimizationRequest,
+    ResourceAllocationOptimizationResponse,
+    QuantumResourceAllocationOptimizer,
+)
+from backend.app.engines.quantum_core.experiment_registry import QuantumExperimentRegistry
+from pydantic import BaseModel, Field
+
+
+class QuantumSolverComparisonRequest(BaseModel):
+    problem_type: str = Field(default="facility_location", description="'facility_location', 'resource_allocation', or 'portfolio'")
+    parameters: Optional[Dict[str, Any]] = Field(default_factory=dict, description="Problem-specific inputs")
+    qaoa_depth_p: int = Field(default=1, ge=1, le=5, description="QAOA circuit depth")
+    shots: int = Field(default=2048, ge=100, le=10000, description="Measurement shots")
+    seed: int = Field(default=42, description="Random seed")
+
+QuantumSolverComparisonRequest.model_rebuild()
+
+
+@router.post(
+    "/optimization/facility-location",
+    response_model=FacilityLocationOptimizationResponse,
+    summary="Execute Quantum Facility Location Optimization",
+    description=(
+        "Solves P-Median spatial facility location using QAOA (Qiskit Aer CPU simulation) "
+        "and classical baselines (Exact Brute Force, SciPy HiGHS MILP, Simulated Annealing). "
+        "Strictly validates all candidate sites, demand coordinates, and bounds."
+    ),
+)
+async def optimize_facility_location_endpoint(
+    req: FacilityLocationOptimizationRequest,
+) -> FacilityLocationOptimizationResponse:
+    """Execute multi-facility spatial location optimization with 4-way solver benchmark."""
+    try:
+        return QuantumFacilityLocationOptimizer.execute(req)
+    except ValueError as ve:
+        raise HTTPException(status_code=422, detail=str(ve))
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Facility location optimization failed: {exc}")
+
+
+@router.post(
+    "/optimization/resource-allocation",
+    response_model=ResourceAllocationOptimizationResponse,
+    summary="Execute Quantum Construction Resource Allocation Optimization",
+    description=(
+        "Solves multi-project capital equipment and task scheduling using QAOA (Aer CPU simulation) "
+        "and classical baselines (Exact Brute Force, SciPy HiGHS MILP, Simulated Annealing). "
+        "Strictly validates task demands, resource capacities, and variable bounds."
+    ),
+)
+async def optimize_resource_allocation_endpoint(
+    req: ResourceAllocationOptimizationRequest,
+) -> ResourceAllocationOptimizationResponse:
+    """Execute resource scheduling optimization with 4-way solver benchmark."""
+    try:
+        return QuantumResourceAllocationOptimizer.execute(req)
+    except ValueError as ve:
+        raise HTTPException(status_code=422, detail=str(ve))
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Resource allocation optimization failed: {exc}")
+
+
+@router.post(
+    "/optimization/solver-comparison",
+    summary="Execute Unified 4-Way Multi-Solver Benchmark",
+    description="Benchmarks QAOA on Qiskit Aer vs Exact Classical vs SciPy HiGHS MILP vs Simulated Annealing.",
+)
+async def run_solver_comparison(
+    req: QuantumSolverComparisonRequest,
+) -> Dict[str, Any]:
+    """Runs a 4-way solver benchmark on the requested problem type."""
+    ptype = req.problem_type.lower()
+
+    if ptype == "facility_location":
+        params = req.parameters or {}
+        raw_cands = params.get("candidate_facilities")
+        raw_demands = params.get("demand_points")
+
+        if not raw_cands or not raw_demands:
+            # Default Pune regional infrastructure scenario
+            cands = [
+                FacilityLocationCandidateInput(id="c1", name="Baner Hub", lat=18.5590, lng=73.7868, opening_cost=25.0),
+                FacilityLocationCandidateInput(id="c2", name="Wakad Depot", lat=18.5987, lng=73.7634, opening_cost=20.0),
+                FacilityLocationCandidateInput(id="c3", name="Hinjewadi Supercenter", lat=18.5913, lng=73.7389, opening_cost=28.0),
+                FacilityLocationCandidateInput(id="c4", name="PCMC Logistics Center", lat=18.6275, lng=73.8131, opening_cost=22.0),
+            ]
+            demands = [
+                FacilityLocationDemandInput(id="d1", name="Aundh Commercial", lat=18.5626, lng=73.8087, demand=2.5),
+                FacilityLocationDemandInput(id="d2", name="Balewadi High St", lat=18.5756, lng=73.7712, demand=3.0),
+                FacilityLocationDemandInput(id="d3", name="Pimple Saudagar", lat=18.5987, lng=73.7997, demand=2.0),
+                FacilityLocationDemandInput(id="d4", name="Tathawade Junction", lat=18.6186, lng=73.7538, demand=1.8),
+            ]
+            k = int(params.get("max_facilities_to_open", 2))
+        else:
+            cands = [FacilityLocationCandidateInput(**c) for c in raw_cands]
+            demands = [FacilityLocationDemandInput(**d) for d in raw_demands]
+            k = int(params.get("max_facilities_to_open", 2))
+
+        fac_req = FacilityLocationOptimizationRequest(
+            candidate_facilities=cands,
+            demand_points=demands,
+            max_facilities_to_open=k,
+            qaoa_depth_p=req.qaoa_depth_p,
+            shots=req.shots,
+            seed=req.seed,
+        )
+        res = QuantumFacilityLocationOptimizer.execute(fac_req)
+        return res.model_dump()
+
+    elif ptype == "resource_allocation":
+        params = req.parameters or {}
+        raw_tasks = params.get("tasks")
+        raw_res = params.get("resources")
+
+        if not raw_tasks or not raw_res:
+            tasks = [
+                ResourceAllocationTaskInput(id="t1", name="Piling Core Wall", required_skill="piling", duration_hours=8.0, priority_weight=3.0),
+                ResourceAllocationTaskInput(id="t2", name="Tower Crane Erection", required_skill="crane", duration_hours=6.0, priority_weight=2.5),
+                ResourceAllocationTaskInput(id="t3", name="Excavation Zone B", required_skill="excavator", duration_hours=5.0, priority_weight=1.5),
+            ]
+            resources = [
+                ResourceAllocationResourceInput(id="r1", name="Bauer BG-30 Rig", skill="piling", hourly_rate=2500.0, capacity_hours=10.0),
+                ResourceAllocationResourceInput(id="r2", name="Liebherr 280-EC Crane", skill="crane", hourly_rate=3200.0, capacity_hours=10.0),
+                ResourceAllocationResourceInput(id="r3", name="Komatsu PC-210 Digger", skill="excavator", hourly_rate=1800.0, capacity_hours=10.0),
+            ]
+        else:
+            tasks = [ResourceAllocationTaskInput(**t) for t in raw_tasks]
+            resources = [ResourceAllocationResourceInput(**r) for r in raw_res]
+
+        alloc_req = ResourceAllocationOptimizationRequest(
+            tasks=tasks,
+            resources=resources,
+            qaoa_depth_p=req.qaoa_depth_p,
+            shots=req.shots,
+            seed=req.seed,
+        )
+        res = QuantumResourceAllocationOptimizer.execute(alloc_req)
+        return res.model_dump()
+
+    else:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Unsupported problem_type '{ptype}'. Supported: 'facility_location', 'resource_allocation'",
+        )
+
+
+@router.get(
+    "/optimization/experiments",
+    summary="List Persisted Optimization Experiments",
+    description="Retrieves persisted QAOA, MILP, and classical optimization runs from SQLite and memory ledger.",
+)
+async def list_optimization_experiments(limit: int = 50) -> List[Dict[str, Any]]:
+    """Retrieve historical optimization experiments."""
+    records = QuantumExperimentRegistry.list_experiments(limit=limit)
+    return [r.model_dump() for r in records]
+
+
+@router.get(
+    "/optimization/experiments/{experiment_id}",
+    summary="Get Specific Optimization Experiment Details",
+)
+async def get_optimization_experiment(experiment_id: str = Path(...)) -> Dict[str, Any]:
+    """Retrieve full experiment details and solver breakdown."""
+    exp = QuantumExperimentRegistry.get_experiment(experiment_id)
+    if not exp:
+        raise HTTPException(status_code=404, detail=f"Experiment '{experiment_id}' not found.")
+    return exp
+
+
+@router.get(
+    "/optimization/experiments/{experiment_id}/export/json",
+    summary="Export Experiment Report to JSON",
+)
+async def export_optimization_experiment_json(experiment_id: str = Path(...)):
+    """Export single experiment JSON."""
+    from backend.app.services.export_service import create_json_response
+    exp = QuantumExperimentRegistry.get_experiment(experiment_id)
+    if not exp:
+        raise HTTPException(status_code=404, detail=f"Experiment '{experiment_id}' not found.")
+    return create_json_response(data=exp, filename=f"experiment_{experiment_id}.json")
+
+
+@router.get(
+    "/optimization/experiments/{experiment_id}/export/csv",
+    summary="Export Experiment Solver Table to CSV",
+)
+async def export_optimization_experiment_csv(experiment_id: str = Path(...)):
+    """Export experiment solver table to CSV."""
+    from backend.app.services.export_service import create_csv_response
+    exp = QuantumExperimentRegistry.get_experiment(experiment_id)
+    if not exp:
+        raise HTTPException(status_code=404, detail=f"Experiment '{experiment_id}' not found.")
+
+    solvers = exp.get("solvers_evaluated", [])
+    rows = [
+        {
+            "experiment_id": exp.get("experiment_id"),
+            "problem_name": exp.get("problem_name"),
+            "experiment_type": exp.get("experiment_type"),
+            "solver": s,
+            "best_solver": exp.get("best_solver"),
+            "best_objective": exp.get("best_objective"),
+            "is_feasible": exp.get("is_feasible"),
+            "reproducibility_hash": exp.get("reproducibility_hash"),
+            "created_at": exp.get("created_at"),
+        }
+        for s in solvers
+    ]
+    return create_csv_response(rows=rows, filename=f"experiment_{experiment_id}_solvers.csv")
+
 

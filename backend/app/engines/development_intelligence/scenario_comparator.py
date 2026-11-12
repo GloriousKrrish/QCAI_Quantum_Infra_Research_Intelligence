@@ -10,6 +10,7 @@ import datetime
 import logging
 from typing import Any, Dict, List, Optional
 
+from .building_typology import get_typology_registry
 from .schemas import (
     DevelopmentScenario,
     ScenarioComparisonReport,
@@ -17,6 +18,40 @@ from .schemas import (
 )
 
 logger = logging.getLogger(__name__)
+
+# Conservative Pune PMRDA revenue realization rates (INR/sqft) & risk assumptions per typology
+TYPOLOGY_REVENUE_RATES_INR_SQFT: Dict[str, tuple[float, str]] = {
+    "RESIDENTIAL_AFFORDABLE": (5200.0, "High velocity PMAY demand; low ticket sensitivity"),
+    "RESIDENTIAL_STANDARD": (6800.0, "Steady mid-market absorption; interest-rate sensitive"),
+    "RESIDENTIAL_PREMIUM": (9800.0, "Luxury absorption cycle risk & higher holding cost"),
+    "COMMERCIAL_OFFICE": (8400.0, "IT leasing cyclicality & fit-out capex dependence"),
+    "RETAIL_COMMERCIAL": (9200.0, "Anchor tenant lock-in & discretionary footfall risk"),
+    "INDUSTRIAL_MANUFACTURING": (4200.0, "MPCB environmental clearance & utility uptime"),
+    "WAREHOUSE_LOGISTICS": (3600.0, "Highway freight access & long-lease yield compression"),
+    "MIXED_USE_INTEGRATED": (7800.0, "Phasing coordination & dual-parking regulatory approval"),
+    "INSTITUTIONAL": (5800.0, "Dedicated institutional covenant & long payback window"),
+}
+
+
+def _estimate_scenario_financials(s: DevelopmentScenario) -> Dict[str, Any]:
+    typ_key = s.typology.value if hasattr(s.typology, "value") else str(s.typology)
+    sell_rate, risk_note = TYPOLOGY_REVENUE_RATES_INR_SQFT.get(
+        typ_key, (7200.0, "Standard UDCPR regulatory & execution risk")
+    )
+    est_revenue_cr = round((s.total_bua_sqft * sell_rate) / 10_000_000.0, 2)
+    capex_cr = max(0.1, float(s.estimated_cost_crore))
+    years = max(1.0, float(s.estimated_duration_months) / 12.0)
+    # Approximate annualized IRR from unlevered multiple (Revenue / Construction & Soft Capex proxy)
+    # Note: Construction-only capex is ~75% of all-in capex; apply 1.35x all-in factor for realistic project IRR
+    all_in_proxy_cr = capex_cr * 1.35
+    equity_mult = max(0.2, est_revenue_cr / all_in_proxy_cr)
+    est_irr_pct = round(((equity_mult ** (1.0 / years)) - 1.0) * 100.0, 1)
+    status_str = s.validation_status.value if hasattr(s.validation_status, "value") else str(s.validation_status)
+    return {
+        "estimated_revenue_crore": est_revenue_cr,
+        "estimated_irr_pct": est_irr_pct,
+        "risk_assumption": f"{status_str}: {risk_note}",
+    }
 
 
 class DevelopmentScenarioComparator:
@@ -51,6 +86,30 @@ class DevelopmentScenarioComparator:
                 recommended_scenario_id=None,
                 evaluated_at=datetime.datetime.now(datetime.timezone.utc).isoformat(),
             )
+
+        # Deduplicate structurally identical scenarios before ranking
+        input_count = len(scenarios)
+        unique_scenarios: List[DevelopmentScenario] = []
+        seen_sigs = set()
+        for s in scenarios:
+            typ = s.typology.value if hasattr(s.typology, "value") else str(s.typology)
+            sig = (
+                typ,
+                round(float(s.achieved_fsi), 3),
+                round(float(s.total_bua_sqft), 1),
+                round(float(s.estimated_cost_crore), 2),
+                int(s.estimated_duration_months),
+                len(s.blocks),
+                s.scenario_name if s.parent_scenario_id else "",
+            )
+            if sig not in seen_sigs:
+                seen_sigs.add(sig)
+                unique_scenarios.append(s)
+
+        duplicates_filtered = input_count - len(unique_scenarios)
+        scenarios = unique_scenarios
+
+        fin_map = {s.scenario_id: _estimate_scenario_financials(s) for s in scenarios}
 
         # 1. Build Comparison Matrix Rows
         metrics: List[Dict[str, Any]] = [
@@ -106,6 +165,18 @@ class DevelopmentScenarioComparator:
                 "values": {s.scenario_id: s.estimated_cost_crore for s in scenarios},
             },
             {
+                "metric_key": "estimated_revenue_crore",
+                "label": "Estimated Gross Revenue (GDV)",
+                "unit": "₹ Crore",
+                "values": {s.scenario_id: fin_map[s.scenario_id]["estimated_revenue_crore"] for s in scenarios},
+            },
+            {
+                "metric_key": "estimated_irr_pct",
+                "label": "Indicative Annualized IRR",
+                "unit": "% p.a.",
+                "values": {s.scenario_id: fin_map[s.scenario_id]["estimated_irr_pct"] for s in scenarios},
+            },
+            {
                 "metric_key": "estimated_duration_months",
                 "label": "Execution Duration",
                 "unit": "months",
@@ -116,6 +187,12 @@ class DevelopmentScenarioComparator:
                 "label": "Statutory Validation Status",
                 "unit": "tier",
                 "values": {s.scenario_id: str(s.validation_status) for s in scenarios},
+            },
+            {
+                "metric_key": "risk_assumption",
+                "label": "Risk Assumptions",
+                "unit": "note",
+                "values": {s.scenario_id: fin_map[s.scenario_id]["risk_assumption"] for s in scenarios},
             },
         ]
 
@@ -180,7 +257,11 @@ class DevelopmentScenarioComparator:
                 "total_bua_sqft": round(s.total_bua_sqft, 0),
                 "achieved_fsi": s.achieved_fsi,
                 "estimated_cost_crore": s.estimated_cost_crore,
+                "estimated_revenue_crore": fin_map[s.scenario_id]["estimated_revenue_crore"],
+                "estimated_irr_pct": fin_map[s.scenario_id]["estimated_irr_pct"],
                 "estimated_duration_months": s.estimated_duration_months,
+                "ground_coverage_pct": s.ground_coverage_pct,
+                "risk_assumption": fin_map[s.scenario_id]["risk_assumption"],
                 "validation_status": str(s.validation_status),
                 "score_breakdown": {
                     "yield": round(score_yield, 1),
@@ -191,13 +272,36 @@ class DevelopmentScenarioComparator:
                 },
             })
 
-        # Sort descending by composite score
+        # Sort descending by composite score and attach clear rank rationale
         ranked.sort(key=lambda x: x["composite_score"], reverse=True)
+        for idx, item in enumerate(ranked):
+            bd = item["score_breakdown"]
+            if idx == 0:
+                if len(ranked) > 1:
+                    runner = ranked[1]
+                    gap = round(item["composite_score"] - runner["composite_score"], 1)
+                    item["rank_rationale"] = (
+                        f"Rank #1 (+{gap} pts vs #{2} {runner['scenario_name']}) under '{objective}' weights "
+                        f"[Yield {bd['yield']}, Risk {bd['regulatory_trust']}, Cost {bd['capital_efficiency']}, "
+                        f"Open {bd['open_space']}, Speed {bd['execution_speed']}]."
+                    )
+                else:
+                    item["rank_rationale"] = f"Sole unique candidate scenario evaluated under '{objective}'."
+            else:
+                leader = ranked[0]
+                gap = round(leader["composite_score"] - item["composite_score"], 1)
+                item["rank_rationale"] = (
+                    f"Rank #{idx + 1} (-{gap} pts vs #1): {item['total_bua_sqft'] - leader['total_bua_sqft']:+,.0f} sq.ft BUA, "
+                    f"₹{item['estimated_cost_crore'] - leader['estimated_cost_crore']:+.2f} Cr CAPEX, "
+                    f"{item['estimated_duration_months'] - leader['estimated_duration_months']:+d} mo timeline delta."
+                )
+
         top_scenario_id = ranked[0]["scenario_id"] if ranked else None
 
         # 3. Formulate Trade-Off Narrative
+        dup_note = f" ({duplicates_filtered} structurally identical duplicate submissions eliminated prior to ranking)" if duplicates_filtered > 0 else ""
         narrative_parts = [
-            f"Evaluated {len(scenarios)} candidate development scenarios for parcel '{parcel_id}' under the '{objective}' objective framework.",
+            f"Evaluated {len(scenarios)} candidate development scenarios for parcel '{parcel_id}' under the '{objective}' objective framework.{dup_note}",
         ]
         if ranked:
             top = ranked[0]

@@ -51,7 +51,7 @@ _RAW_PARCEL_SPECS = [
         "projected_return_pct": 18.0,
         "zone_type": "mixed",
         "data_provenance": "Pune Municipal Corporation / IGR Maharashtra Cadastral Baseline",
-        "verification_status": "Cadastral Verified (PMRDA DP 2021-2041)",
+        "verification_status": "PMRDA Centroid Ref (Illustrative Envelope)",
         "surrounding_notes": "Strategic growth corridor along Nagar Road SH-27 with high IT spillover demand from Kharadi.",
     },
     {
@@ -68,7 +68,7 @@ _RAW_PARCEL_SPECS = [
         "projected_return_pct": 15.0,
         "zone_type": "industrial",
         "data_provenance": "Pune Municipal Corporation / IGR Maharashtra Cadastral Baseline",
-        "verification_status": "Cadastral Verified (PMRDA DP 2021-2041)",
+        "verification_status": "PMRDA Centroid Ref (Illustrative Envelope)",
         "surrounding_notes": "Heavy engineering and automobile hub adjacent to MIDC Chakan Phase 2 with high logistics connectivity.",
     },
     {
@@ -85,7 +85,7 @@ _RAW_PARCEL_SPECS = [
         "projected_return_pct": 22.0,
         "zone_type": "commercial",
         "data_provenance": "Pune Municipal Corporation / IGR Maharashtra Cadastral Baseline",
-        "verification_status": "Cadastral Verified (PMRDA DP 2021-2041)",
+        "verification_status": "PMRDA Centroid Ref (Illustrative Envelope)",
         "surrounding_notes": "Premier technology hub in Rajiv Gandhi Infotech Park with direct access to Pune-Mumbai Expressway.",
     },
     {
@@ -102,7 +102,7 @@ _RAW_PARCEL_SPECS = [
         "projected_return_pct": 12.0,
         "zone_type": "residential",
         "data_provenance": "Pune Municipal Corporation / IGR Maharashtra Cadastral Baseline",
-        "verification_status": "Cadastral Verified (PMRDA DP 2021-2041)",
+        "verification_status": "PMRDA Centroid Ref (Illustrative Envelope)",
         "surrounding_notes": "Affordable residential and warehousing cluster along the Mumbai-Pune railway and expressway axis.",
     },
     {
@@ -119,7 +119,7 @@ _RAW_PARCEL_SPECS = [
         "projected_return_pct": 20.0,
         "zone_type": "mixed",
         "data_provenance": "Pune Municipal Corporation / IGR Maharashtra Cadastral Baseline",
-        "verification_status": "Cadastral Verified (PMRDA DP 2021-2041)",
+        "verification_status": "PMRDA Centroid Ref (Illustrative Envelope)",
         "surrounding_notes": "High-density residential and retail corridor adjacent to Magarpatta City and SP Infocity.",
     },
     {
@@ -136,7 +136,7 @@ _RAW_PARCEL_SPECS = [
         "projected_return_pct": 14.0,
         "zone_type": "residential",
         "data_provenance": "Pune Municipal Corporation / IGR Maharashtra Cadastral Baseline",
-        "verification_status": "Cadastral Verified (PMRDA DP 2021-2041)",
+        "verification_status": "PMRDA Centroid Ref (Illustrative Envelope)",
         "surrounding_notes": "Western fringe residential growth belt connecting Paud Road to Lavasa with scenic elevation profile.",
     },
     {
@@ -153,7 +153,7 @@ _RAW_PARCEL_SPECS = [
         "projected_return_pct": 24.0,
         "zone_type": "commercial",
         "data_provenance": "Pune Municipal Corporation / IGR Maharashtra Cadastral Baseline",
-        "verification_status": "Cadastral Verified (PMRDA DP 2021-2041)",
+        "verification_status": "PMRDA Centroid Ref (Illustrative Envelope)",
         "surrounding_notes": "Prime eastern financial and technology epicenter adjacent to World Trade Center and EON Free Zone.",
     },
     {
@@ -170,7 +170,7 @@ _RAW_PARCEL_SPECS = [
         "projected_return_pct": 13.0,
         "zone_type": "mixed",
         "data_provenance": "Pune Municipal Corporation / IGR Maharashtra Cadastral Baseline",
-        "verification_status": "Cadastral Verified (PMRDA DP 2021-2041)",
+        "verification_status": "PMRDA Centroid Ref (Illustrative Envelope)",
         "surrounding_notes": "Emerging gateway urban node at the commencement of Mumbai-Pune Expressway in PCMC jurisdiction.",
     },
 ]

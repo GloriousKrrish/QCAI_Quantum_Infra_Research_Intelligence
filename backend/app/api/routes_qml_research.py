@@ -405,3 +405,111 @@ async def get_research_report(experiment_id: str):
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Scientific report for '{experiment_id}' not found.")
     return rep
 
+
+# ── QML Scientific Export Endpoints ──────────────────────────────────────────
+
+@router.get("/experiments/export/csv", summary="Export QML Experiments History to CSV")
+async def export_qml_experiments_csv(limit: int = 100):
+    from backend.app.services.export_service import create_csv_response
+    exps = ResearchExperimentRegistry.list_experiments(limit=limit)
+    rows = []
+    for e in exps:
+        rows.append({
+            "experiment_id": e.get("experiment_id"),
+            "study_type": e.get("study_type"),
+            "dataset_name": e.get("dataset_name"),
+            "primary_metric": e.get("primary_metric"),
+            "created_at": e.get("created_at"),
+            "reproducibility_hash": e.get("reproducibility_hash"),
+        })
+    return create_csv_response(rows=rows or [{"experiment_id": "none", "study_type": "none"}], filename="qml_research_experiments.csv")
+
+
+@router.get("/experiments/export/json", summary="Export QML Experiments History to JSON")
+async def export_qml_experiments_json(limit: int = 100):
+    from backend.app.services.export_service import create_json_response
+    exps = ResearchExperimentRegistry.list_experiments(limit=limit)
+    return create_json_response(data=exps, filename="qml_research_experiments.json")
+
+
+@router.get("/reports/{experiment_id}/export/report", summary="Export QML Report to Printable HTML")
+async def export_qml_report_html(experiment_id: str):
+    from backend.app.services.export_service import create_html_report_response
+    rep = ResearchExperimentRegistry.get_report(experiment_id)
+    if not rep:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Report '{experiment_id}' not found.")
+
+    m = rep.metrics
+    table_rows = [
+        ["Study Type", rep.study_type],
+        ["Dataset", rep.dataset_name],
+        ["Model Architecture", rep.model_architecture],
+        ["Quantum Accuracy", f"{m.quantum_accuracy:.4f}" if m.quantum_accuracy is not None else "N/A"],
+        ["Classical Baseline", f"{m.classical_baseline_accuracy:.4f}" if m.classical_baseline_accuracy is not None else "N/A"],
+        ["Quantum Advantage", "YES" if m.quantum_advantage_observed else "NO"],
+        ["Execution Time", f"{m.execution_time_seconds:.2f} s"],
+    ]
+
+    tables = [{
+        "title": "Quantum vs. Classical Scientific Validation Metrics",
+        "headers": ["Metric", "Value"],
+        "rows": table_rows,
+    }]
+
+    metadata = {
+        "experiment_id": rep.experiment_id,
+        "title": rep.title,
+        "created_at": rep.created_at,
+        "sha256": rep.reproducibility_hash[:16] + "...",
+    }
+
+    return create_html_report_response(
+        title=f"QML Scientific Research Report — {rep.title}",
+        subtitle=f"Experiment {rep.experiment_id}",
+        metadata=metadata,
+        tables=tables,
+        notes=rep.executive_summary,
+        filename=f"qml_report_{experiment_id}.html",
+    )
+
+
+@router.get("/reports/{experiment_id}/export/pdf", summary="Export QML Report to Genuine Binary PDF")
+async def export_qml_report_pdf(experiment_id: str):
+    from backend.app.services.export_service import create_pdf_response
+    rep = ResearchExperimentRegistry.get_report(experiment_id)
+    if not rep:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Report '{experiment_id}' not found.")
+
+    m = rep.metrics
+    table_rows = [
+        ["Study Type", rep.study_type],
+        ["Dataset", rep.dataset_name],
+        ["Model Architecture", rep.model_architecture],
+        ["Quantum Accuracy", f"{m.quantum_accuracy:.4f}" if m.quantum_accuracy is not None else "N/A"],
+        ["Classical Baseline", f"{m.classical_baseline_accuracy:.4f}" if m.classical_baseline_accuracy is not None else "N/A"],
+        ["Quantum Advantage", "YES" if m.quantum_advantage_observed else "NO"],
+        ["Execution Time", f"{m.execution_time_seconds:.2f} s"],
+    ]
+
+    tables = [{
+        "title": "Quantum vs. Classical Scientific Validation Metrics",
+        "headers": ["Metric", "Value"],
+        "rows": table_rows,
+    }]
+
+    metadata = {
+        "experiment_id": rep.experiment_id,
+        "title": rep.title,
+        "created_at": rep.created_at,
+        "sha256": rep.reproducibility_hash[:16] + "...",
+    }
+
+    return create_pdf_response(
+        title=f"QML Scientific Research Report — {rep.title}",
+        subtitle=f"Experiment {rep.experiment_id}",
+        metadata=metadata,
+        tables=tables,
+        notes=rep.executive_summary,
+        filename=f"qml_report_{experiment_id}.pdf",
+    )
+

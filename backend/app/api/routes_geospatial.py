@@ -302,3 +302,105 @@ async def import_user_geojson(req: GeoJSONImportRequest) -> GeoJSONImportRespons
 async def get_geospatial_provenance_endpoint(feature_id: str = Path(...)) -> ProvenanceRecord:
     """Retrieve typed provenance record for a feature ID."""
     return get_feature_provenance(feature_id)
+
+
+# ── Geospatial Digital Twin Export Endpoints ─────────────────────────────────
+
+@router.get("/sources/export/csv", summary="Export Geospatial Statutory Data Sources to CSV")
+async def export_geospatial_sources_csv():
+    from backend.app.services.export_service import create_csv_response
+    sources = get_all_data_sources()
+    rows = []
+    for s in sources:
+        rows.append({
+            "source_id": s.get("id"),
+            "name": s.get("name"),
+            "publisher": s.get("publisher"),
+            "coverage": s.get("geographic_coverage"),
+            "crs": s.get("coordinate_reference_system"),
+            "update_cycle": s.get("update_frequency"),
+            "confidence_score": s.get("confidence_level"),
+            "provenance_tier": s.get("provenance_tier"),
+        })
+    return create_csv_response(rows=rows, filename="geospatial_statutory_sources.csv")
+
+
+@router.get("/sources/export/json", summary="Export Geospatial Statutory Data Sources to JSON")
+async def export_geospatial_sources_json():
+    from backend.app.services.export_service import create_json_response
+    sources = get_all_data_sources()
+    return create_json_response(data=sources, filename="geospatial_statutory_sources.json")
+
+
+@router.post("/analyze/export/report", summary="Export Geospatial Analysis to Printable HTML")
+async def export_geospatial_analysis_report(req: GeospatialAnalyzeRequest):
+    from backend.app.services.export_service import create_html_report_response
+    res = analyze_location_geospatial(req.latitude, req.longitude, req.site_id)
+
+    table_rows = [
+        ["Latitude / Longitude", f"{res.latitude:.6f}, {res.longitude:.6f}"],
+        ["Zone Classification", res.zone_classification],
+        ["Admin Boundary (PMC / PCMC / PMRDA)", res.admin_boundary or "PMRDA Jurisdiction"],
+        ["Distance to Nearest Metro", f"{res.distance_to_nearest_metro_km:.2f} km ({res.nearest_metro_station or 'N/A'})"],
+        ["Distance to Nearest Highway", f"{res.distance_to_nearest_highway_km:.2f} km ({res.nearest_highway_name or 'N/A'})"],
+        ["Flood Hazard Level", res.flood_hazard_level or "Low"],
+        ["Seismic Zone", res.seismic_zone or "Zone III"],
+    ]
+
+    tables = [{
+        "title": "Geospatial Spatial & Proximity Assessment",
+        "headers": ["Spatial Metric", "Assessment / Distance"],
+        "rows": table_rows,
+    }]
+
+    metadata = {
+        "site_id": res.site_id or "Custom Coordinates",
+        "coordinates": f"{res.latitude:.4f}° N, {res.longitude:.4f}° E",
+        "statutory_authority": res.admin_boundary or "Pune Metropolitan Region Development Authority",
+    }
+
+    return create_html_report_response(
+        title="Geospatial Digital Twin Site Analysis",
+        subtitle=f"Location Coordinates: {res.latitude:.4f}, {res.longitude:.4f}",
+        metadata=metadata,
+        tables=tables,
+        notes="Spatial topology, buffer zones, and network distances computed using WGS-84 geodesic projections.",
+        filename=f"geospatial_analysis_{res.site_id or 'coords'}.html",
+    )
+
+
+@router.post("/analyze/export/pdf", summary="Export Geospatial Analysis to Genuine Binary PDF")
+async def export_geospatial_analysis_pdf(req: GeospatialAnalyzeRequest):
+    from backend.app.services.export_service import create_pdf_response
+    res = analyze_location_geospatial(req.latitude, req.longitude, req.site_id)
+
+    table_rows = [
+        ["Latitude / Longitude", f"{res.latitude:.6f}, {res.longitude:.6f}"],
+        ["Zone Classification", res.zone_classification],
+        ["Admin Boundary (PMC / PCMC / PMRDA)", res.admin_boundary or "PMRDA Jurisdiction"],
+        ["Distance to Nearest Metro", f"{res.distance_to_nearest_metro_km:.2f} km ({res.nearest_metro_station or 'N/A'})"],
+        ["Distance to Nearest Highway", f"{res.distance_to_nearest_highway_km:.2f} km ({res.nearest_highway_name or 'N/A'})"],
+        ["Flood Hazard Level", res.flood_hazard_level or "Low"],
+        ["Seismic Zone", res.seismic_zone or "Zone III"],
+    ]
+
+    tables = [{
+        "title": "Geospatial Spatial & Proximity Assessment",
+        "headers": ["Spatial Metric", "Assessment / Distance"],
+        "rows": table_rows,
+    }]
+
+    metadata = {
+        "site_id": res.site_id or "Custom Coordinates",
+        "coordinates": f"{res.latitude:.4f}° N, {res.longitude:.4f}° E",
+        "statutory_authority": res.admin_boundary or "Pune Metropolitan Region Development Authority",
+    }
+
+    return create_pdf_response(
+        title="Geospatial Digital Twin Site Analysis",
+        subtitle=f"Location Coordinates: {res.latitude:.4f}, {res.longitude:.4f}",
+        metadata=metadata,
+        tables=tables,
+        notes="Spatial topology, buffer zones, and network distances computed using WGS-84 geodesic projections.",
+        filename=f"geospatial_analysis_{res.site_id or 'coords'}.pdf",
+    )

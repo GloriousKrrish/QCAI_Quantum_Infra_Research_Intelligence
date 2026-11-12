@@ -61,6 +61,21 @@ class CircuitExecuteRequest(BaseModel):
     seed: Optional[int] = 42
 
 
+class QasmImportRequest(BaseModel):
+    qasm_text: str = Field(..., description="OpenQASM 2.0 or 3.0 source text")
+    format_version: Optional[str] = Field(default="auto", description="'2.0', '3.0', or 'auto'")
+
+
+class QasmImportResponse(BaseModel):
+    success: bool = True
+    format_version: str
+    num_qubits: int
+    num_clbits: int
+    operations: List[Dict[str, Any]]
+    circuit: Dict[str, Any]
+    warnings: List[str] = Field(default_factory=list)
+
+
 class StatePrepareRequest(BaseModel):
     prep_type: str = Field(default="computational_basis")
     params: Dict[str, Any] = Field(default_factory=dict)
@@ -96,9 +111,11 @@ class NotebookSaveRequest(BaseModel):
 
 
 class SendToStudioRequest(BaseModel):
-    num_qubits: int = Field(default=8, ge=2, le=12)
+    num_qubits: int = Field(default=3, ge=1, le=12)
+    num_clbits: int = Field(default=0, ge=0, le=12)
+    operations: List[Dict[str, Any]] = Field(default_factory=list)
     qaoa_depth_p: int = Field(default=2, ge=1, le=4)
-    preset_id: str = "pune_land_portfolio"
+    preset_id: Optional[str] = "custom_circuit"
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -151,6 +168,30 @@ async def apply_gate_experiment(req: GateApplyRequest) -> Dict[str, Any]:
 # ─────────────────────────────────────────────────────────────────────────────
 # 3. CIRCUIT COMPOSER & STEP-BY-STEP SIMULATION
 # ─────────────────────────────────────────────────────────────────────────────
+@router.post("/circuits/import-qasm", response_model=QasmImportResponse)
+async def import_qasm_circuit(req: QasmImportRequest) -> QasmImportResponse:
+    """Parses and validates OpenQASM 2.0 or 3.0 source text and reconstructs circuit composer operations."""
+    try:
+        detected_version, num_qubits, num_clbits, operations, deconstructed = (
+            QuantumResearchLabEngine.parse_and_reconstruct_qasm(
+                qasm_text=req.qasm_text,
+                format_version=req.format_version or "auto",
+            )
+        )
+        return QasmImportResponse(
+            success=True,
+            format_version=detected_version,
+            num_qubits=num_qubits,
+            num_clbits=num_clbits,
+            operations=operations,
+            circuit=deconstructed,
+        )
+    except ValueError as ve:
+        raise HTTPException(status_code=422, detail=str(ve))
+    except Exception as e:
+        raise HTTPException(status_code=422, detail=f"OpenQASM import error: {str(e)}")
+
+
 @router.post("/circuits/compose")
 async def compose_circuit(req: CircuitComposeRequest) -> Dict[str, Any]:
     """Validates and deconstructs an interactive circuit (wires, gates, depth, QASM 2/3, ASCII)."""
@@ -367,15 +408,41 @@ async def get_notebook_report_markdown(experiment_id: str) -> Dict[str, Any]:
 @router.post("/bridge/send-to-studio")
 async def send_to_execution_studio(req: SendToStudioRequest) -> Dict[str, Any]:
     """
-    Bridge action: Converts a research circuit configuration into a Quantum Execution Studio request.
-    Allows seamless transfer from research experimentation into portfolio optimization.
+    Bridge action: Validates a research circuit configuration and converts it into a genuine
+    Quantum Execution Studio execution payload with preserved gates, wires, angles, and depth.
     """
+    if req.operations:
+        try:
+            qc = QuantumResearchLabEngine.build_circuit_from_ops(req.num_qubits, req.num_clbits, req.operations)
+            decon = QuantumResearchLabEngine.deconstruct_circuit(qc)
+        except Exception as e:
+            raise HTTPException(status_code=422, detail=f"Incompatible circuit configuration: {str(e)}")
+
+        return {
+            "status": "READY_FOR_STUDIO",
+            "redirect_url": "/quantum?tab=execution_studio&problem_type=circuit_experiment",
+            "studio_params": {
+                "problem_type": "circuit_experiment",
+                "algorithm": "CIRCUIT",
+                "num_qubits": req.num_qubits,
+                "num_clbits": req.num_clbits,
+                "custom_circuit_ops": req.operations,
+                "circuit_depth": decon["depth"],
+                "total_gates": decon["total_gates"],
+                "qasm2": decon["qasm2"],
+                "qasm3": decon["qasm3"],
+                "shots": 2048,
+                "enable_noise_comparison": True,
+            },
+            "message": f"Successfully verified and bridged {req.num_qubits}-qubit circuit ({len(req.operations)} operations, depth {decon['depth']}) to Quantum Execution Studio.",
+        }
+
     return {
         "status": "READY_FOR_STUDIO",
         "redirect_url": f"/quantum?tab=execution_studio&preset={req.preset_id}&depth={req.qaoa_depth_p}",
         "studio_params": {
             "problem_type": "industry_preset",
-            "preset_id": req.preset_id,
+            "preset_id": req.preset_id or "pune_land_portfolio",
             "algorithm": "QAOA",
             "qaoa_depth_p": req.qaoa_depth_p,
             "shots": 2048,
@@ -384,4 +451,128 @@ async def send_to_execution_studio(req: SendToStudioRequest) -> Dict[str, Any]:
         },
         "message": f"Circuit configuration mapped to Execution Studio preset '{req.preset_id}' with depth p={req.qaoa_depth_p}.",
     }
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# 11. QUANTUM RESEARCH EXPORT ENDPOINTS
+# ─────────────────────────────────────────────────────────────────────────────
+
+@router.get("/gates/catalog/export/csv", summary="Export Quantum Gate Catalog to CSV")
+async def export_gates_catalog_csv():
+    from backend.app.services.export_service import create_csv_response
+    rows = []
+    for gid, g in RESEARCH_GATE_CATALOG.items():
+        rows.append({
+            "gate_id": g.get("id", gid),
+            "name": g.get("name", gid),
+            "category": g.get("category", "single_qubit"),
+            "num_qubits": g.get("num_qubits", 1),
+            "is_parameterized": g.get("is_parameterized", False),
+            "description": g.get("description", ""),
+        })
+    return create_csv_response(rows=rows, filename="quantum_gate_catalog.csv")
+
+
+@router.get("/gates/catalog/export/json", summary="Export Quantum Gate Catalog to JSON")
+async def export_gates_catalog_json():
+    from backend.app.services.export_service import create_json_response
+    return create_json_response(
+        data=list(RESEARCH_GATE_CATALOG.values()),
+        filename="quantum_gate_catalog.json",
+    )
+
+
+@router.get("/notebook/experiments/export/csv", summary="Export Quantum Research Experiments to CSV")
+async def export_research_experiments_csv():
+    from backend.app.services.export_service import create_csv_response
+    exps = QuantumResearchLabEngine.get_notebook_experiments()
+    rows = []
+    for e in exps:
+        rows.append({
+            "id": e.get("id"),
+            "title": e.get("title"),
+            "timestamp": e.get("timestamp"),
+            "author": e.get("author"),
+            "operations_count": len(e.get("operations", [])),
+            "observations": e.get("observations", ""),
+        })
+    return create_csv_response(rows=rows, filename="quantum_research_experiments.csv")
+
+
+@router.get("/notebook/experiments/{id}/export/report", summary="Export Quantum Experiment to Printable HTML Report")
+async def export_research_experiment_report(id: str):
+    from backend.app.services.export_service import create_html_report_response
+    exp = QuantumResearchLabEngine.get_experiment_by_id(id)
+    if not exp:
+        raise HTTPException(status_code=404, detail=f"Research experiment '{id}' not found.")
+
+    ops_rows = []
+    for op in exp.get("operations", []):
+        ops_rows.append([
+            op.get("gate_id", "—"),
+            str(op.get("qubit", "—")),
+            str(op.get("param", "—")),
+        ])
+
+    tables = [{
+        "title": "Quantum Circuit Gate Sequence",
+        "headers": ["Gate Identifier", "Target Qubit", "Rotation Parameter"],
+        "rows": ops_rows or [["No gates recorded", "—", "—"]],
+    }]
+
+    metadata = {
+        "experiment_id": exp.get("id"),
+        "title": exp.get("title"),
+        "author": exp.get("author", "Researcher"),
+        "timestamp": exp.get("timestamp"),
+        "operations_count": len(exp.get("operations", [])),
+    }
+
+    return create_html_report_response(
+        title=f"Quantum Research Laboratory Dossier — {exp.get('title')}",
+        subtitle=f"Experiment ID: {exp.get('id')}",
+        metadata=metadata,
+        tables=tables,
+        notes=exp.get("observations", "No qualitative notes recorded."),
+        filename=f"experiment_{id}_report.html",
+    )
+
+
+@router.get("/notebook/experiments/{id}/export/pdf", summary="Export Quantum Experiment to Genuine Binary PDF")
+async def export_research_experiment_pdf(id: str):
+    from backend.app.services.export_service import create_pdf_response
+    exp = QuantumResearchLabEngine.get_experiment_by_id(id)
+    if not exp:
+        raise HTTPException(status_code=404, detail=f"Research experiment '{id}' not found.")
+
+    ops_rows = []
+    for op in exp.get("operations", []):
+        ops_rows.append([
+            op.get("gate_id", "—"),
+            str(op.get("qubit", "—")),
+            str(op.get("param", "—")),
+        ])
+
+    tables = [{
+        "title": "Quantum Circuit Gate Sequence",
+        "headers": ["Gate Identifier", "Target Qubit", "Rotation Parameter"],
+        "rows": ops_rows or [["No gates recorded", "—", "—"]],
+    }]
+
+    metadata = {
+        "experiment_id": exp.get("id"),
+        "title": exp.get("title"),
+        "author": exp.get("author", "Researcher"),
+        "timestamp": exp.get("timestamp"),
+        "operations_count": len(exp.get("operations", [])),
+    }
+
+    return create_pdf_response(
+        title=f"Quantum Research Laboratory Dossier — {exp.get('title')}",
+        subtitle=f"Experiment ID: {exp.get('id')}",
+        metadata=metadata,
+        tables=tables,
+        notes=exp.get("observations", "No qualitative notes recorded."),
+        filename=f"experiment_{id}_report.pdf",
+    )
 

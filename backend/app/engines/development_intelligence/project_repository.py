@@ -33,15 +33,8 @@ class ProjectPlanningRepository:
         self.init_table()
 
     def _get_connection(self) -> sqlite3.Connection:
-        conn = getattr(_local, "project_connection", None)
-        if conn is None:
-            conn = sqlite3.connect(self.db_path, check_same_thread=False)
-            conn.row_factory = sqlite3.Row
-            conn.execute("PRAGMA journal_mode=WAL;")
-            conn.execute("PRAGMA synchronous=NORMAL;")
-            conn.execute("PRAGMA foreign_keys=ON;")
-            _local.project_connection = conn
-        return conn
+        from backend.app.core.database import get_db_connection
+        return get_db_connection(self.db_path)
 
     def init_table(self) -> None:
         """Create project_planning_executions table and indexes if not exists."""

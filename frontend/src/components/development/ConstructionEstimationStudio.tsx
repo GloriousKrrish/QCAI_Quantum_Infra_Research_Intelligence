@@ -733,11 +733,13 @@ export default function ConstructionEstimationStudio() {
               </div>
 
               <div className="rounded-lg border border-slate-100 bg-slate-50/50 p-4">
-                <span className="text-xs text-slate-500">Target Gross Built-Up Area</span>
+                <span className="text-xs text-slate-500">Priced Design Built-Up Area</span>
                 <div className="mt-1 font-mono text-lg font-bold text-slate-900">
                   {selectedScenario.total_bua_sqm.toLocaleString()} sq.m
                 </div>
-                <span className="text-[11px] text-blue-600 font-medium">Achieved FSI: {selectedScenario.achieved_fsi}</span>
+                <span className="text-[11px] text-blue-600 font-medium">
+                  {selectedScenario.total_bua_sqft.toLocaleString()} sq.ft (Achieved FSI: {selectedScenario.achieved_fsi})
+                </span>
               </div>
 
               <div className="rounded-lg border border-slate-100 bg-slate-50/50 p-4">

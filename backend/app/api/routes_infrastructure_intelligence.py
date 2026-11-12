@@ -276,3 +276,148 @@ def generate_infrastructure_report(request: InfrastructureReportRequest) -> Infr
         include_due_diligence_checklist=request.include_due_diligence_checklist,
     )
 
+
+# ═══════════════════════════════════════════════════════════════════════
+# 5. INFRASTRUCTURE EXPORT ENDPOINTS
+# ═══════════════════════════════════════════════════════════════════════
+
+@router.get("/assets/export/csv", summary="Export Infrastructure Assets to CSV")
+def export_infrastructure_assets_csv(
+    category: Optional[InfrastructureCategory] = Query(None, description="Filter by category"),
+):
+    from backend.app.services.export_service import create_csv_response
+    registry = get_infrastructure_registry()
+    assets = registry.list_assets()
+    if category:
+        assets = [a for a in assets if a.category == category]
+
+    rows = []
+    for a in assets:
+        rows.append({
+            "asset_id": a.asset_id,
+            "name": a.name,
+            "category": a.category.value if hasattr(a.category, "value") else str(a.category),
+            "asset_type": a.asset_type.value if hasattr(a.asset_type, "value") else str(a.asset_type),
+            "jurisdiction": getattr(a, "jurisdiction", "PMRDA"),
+            "lat": a.lat,
+            "lon": a.lng,
+        })
+    return create_csv_response(rows=rows, filename="infrastructure_assets_registry.csv")
+
+
+@router.get("/assets/export/json", summary="Export Infrastructure Assets to JSON")
+def export_infrastructure_assets_json(
+    category: Optional[InfrastructureCategory] = Query(None, description="Filter by category"),
+):
+    from backend.app.services.export_service import create_json_response
+    registry = get_infrastructure_registry()
+    assets = registry.list_assets()
+    if category:
+        assets = [a for a in assets if a.category == category]
+    return create_json_response(data=[a.model_dump() for a in assets], filename="infrastructure_assets_registry.json")
+
+
+@router.post("/evaluate/export/report", summary="Export Infrastructure Evaluation to Printable HTML")
+def export_infrastructure_evaluation_report(request: SiteEvaluationRequest):
+    from backend.app.services.export_service import create_html_report_response
+    orchestrator = get_infrastructure_orchestrator()
+    eval_res = orchestrator.evaluate_site(request)
+
+    table_rows = [
+        ["Overall Suitability Score", f"{eval_res.overall_suitability_score:.1f} / 100"],
+        ["Suitability Category", eval_res.suitability_category.value if hasattr(eval_res.suitability_category, "value") else str(eval_res.suitability_category)],
+        ["Transportation Score", f"{eval_res.transportation_score:.1f}"],
+        ["Logistics Score", f"{eval_res.logistics_score:.1f}"],
+        ["Utilities Score", f"{eval_res.utilities_score:.1f}"],
+        ["Environmental Risk", f"{eval_res.environmental_risk_score:.1f}"],
+        ["Network Resilience", f"{eval_res.network_resilience_score:.1f}"],
+    ]
+
+    tables = [{
+        "title": "Infrastructure Multi-Modal Scoring Breakdown",
+        "headers": ["Infrastructure Dimension", "Score / Assessment"],
+        "rows": table_rows,
+    }]
+
+    metadata = {
+        "site_id": eval_res.site_id,
+        "site_name": eval_res.site_name,
+        "use_case": eval_res.use_case.value if hasattr(eval_res.use_case, "value") else str(eval_res.use_case),
+        "evaluated_at": eval_res.evaluation_timestamp,
+    }
+
+    notes = f"Infrastructure analysis performed for site '{eval_res.site_name}' against Pune urban transport networks and statutory utilities."
+
+    return create_html_report_response(
+        title=f"Infrastructure Intelligence Dossier — {eval_res.site_name}",
+        subtitle=f"Site ID: {eval_res.site_id}",
+        metadata=metadata,
+        tables=tables,
+        notes=notes,
+        filename=f"infrastructure_eval_{eval_res.site_id}.html",
+    )
+
+
+@router.post("/evaluate/export/pdf", summary="Export Infrastructure Evaluation to Genuine Binary PDF")
+def export_infrastructure_evaluation_pdf(request: SiteEvaluationRequest):
+    from backend.app.services.export_service import create_pdf_response
+    orchestrator = get_infrastructure_orchestrator()
+    eval_res = orchestrator.evaluate_site(request)
+
+    table_rows = [
+        ["Overall Suitability Score", f"{eval_res.overall_suitability_score:.1f} / 100"],
+        ["Suitability Category", eval_res.suitability_category.value if hasattr(eval_res.suitability_category, "value") else str(eval_res.suitability_category)],
+        ["Transportation Score", f"{eval_res.transportation_score:.1f}"],
+        ["Logistics Score", f"{eval_res.logistics_score:.1f}"],
+        ["Utilities Score", f"{eval_res.utilities_score:.1f}"],
+        ["Environmental Risk", f"{eval_res.environmental_risk_score:.1f}"],
+        ["Network Resilience", f"{eval_res.network_resilience_score:.1f}"],
+    ]
+
+    tables = [{
+        "title": "Infrastructure Multi-Modal Scoring Breakdown",
+        "headers": ["Infrastructure Dimension", "Score / Assessment"],
+        "rows": table_rows,
+    }]
+
+    metadata = {
+        "site_id": eval_res.site_id,
+        "site_name": eval_res.site_name,
+        "use_case": eval_res.use_case.value if hasattr(eval_res.use_case, "value") else str(eval_res.use_case),
+        "evaluated_at": eval_res.evaluation_timestamp,
+    }
+
+    notes = f"Infrastructure analysis performed for site '{eval_res.site_name}' against Pune urban transport networks and statutory utilities."
+
+    return create_pdf_response(
+        title=f"Infrastructure Intelligence Dossier — {eval_res.site_name}",
+        subtitle=f"Site ID: {eval_res.site_id}",
+        metadata=metadata,
+        tables=tables,
+        notes=notes,
+        filename=f"infrastructure_eval_{eval_res.site_id}.pdf",
+    )
+
+
+@router.get(
+    "/area-programmes",
+    summary="List area-level public infrastructure programmes (Chakan ₹1,400 Cr, Hinjawadi ₹426.54 Cr)",
+    description="Returns separate area-level government/MIDC/PMRDA public infrastructure programmes. Excluded from individual parcel CAPEX to prevent double counting.",
+)
+def list_area_infrastructure_programmes() -> List[Dict[str, Any]]:
+    """Return all area-level public infrastructure programmes."""
+    from backend.app.data.sources.area_infrastructure_programmes import get_all_area_infrastructure_programmes
+    return get_all_area_infrastructure_programmes()
+
+
+@router.get(
+    "/area-programmes/{parcel_id}",
+    summary="Get area-level public infrastructure programmes relevant to a parcel",
+)
+def get_parcel_area_programmes(parcel_id: str) -> List[Dict[str, Any]]:
+    """Return area-level public infrastructure programmes for a parcel micro-market."""
+    from backend.app.data.sources.area_infrastructure_programmes import get_area_programmes_for_parcel
+    from backend.app.engines.real_estate.land_intelligence import get_parcel_by_id
+    parcel = get_parcel_by_id(parcel_id)
+    return get_area_programmes_for_parcel(parcel_id, parcel.name if parcel else None)
+

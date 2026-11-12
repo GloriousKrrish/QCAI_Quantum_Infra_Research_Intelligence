@@ -7,6 +7,7 @@ calculating statutory BUA entitlements, footprint massing, parking norms, and in
 from __future__ import annotations
 
 import datetime
+import hashlib
 import logging
 import math
 import uuid
@@ -106,8 +107,9 @@ class DevelopmentScenarioGenerator:
         target_cov_pct = min(max_cov_pct, typ_params.target_coverage_pct)
         max_ground_footprint_sqm = round(net_plot_area_sqm * (target_cov_pct / 100.0), 2)
 
-        # 5. Building block decomposition
-        scenario_id = f"scen_{uuid.uuid4().hex[:8]}"
+        # 5. Building block decomposition (stable deterministic scenario ID per configuration)
+        sig_key = f"{parcel_id}|{typology.value if hasattr(typology, 'value') else typology}|{round(road_width_m, 2)}|{round(target_fsi, 4)}|{round(area_acres, 4)}|{scenario_name or ''}"
+        scenario_id = f"scen_{hashlib.sha256(sig_key.encode('utf-8')).hexdigest()[:8]}"
         blocks_data = self._decompose_into_building_blocks(
             scenario_id=scenario_id,
             typology=typology,
@@ -152,6 +154,18 @@ class DevelopmentScenarioGenerator:
         max_floors = max([b.floor_count for b in building_blocks], default=1)
         estimated_duration_months = typ_params.construction_speed_months_base + max(0, (max_floors - 10) * 1)
 
+        # Statutory comparison & Headroom metrics
+        statutory_max_bua_sqft = round(max_statutory_bua_sqm * SQFT_PER_SQM, 2)
+        fsi_headroom = round(max(0.0, target_fsi - achieved_fsi), 3)
+        fsi_headroom_sqft = round(max(0.0, statutory_max_bua_sqft - total_bua_sqft), 2)
+        fsi_eff_pct = round((achieved_fsi / max(0.01, target_fsi)) * 100.0, 1)
+        rationale_note = (
+            f"Statutory permissible ceiling under UDCPR 2020 is {target_fsi:.2f} FSI ({statutory_max_bua_sqft:,.0f} sq.ft.). "
+            f"Achieved design massing consumes {achieved_fsi:.3f} FSI ({total_bua_sqft:,.0f} sq.ft. / {total_bua_sqm:,.0f} m²) across "
+            f"{len(building_blocks)} blocks respecting {achieved_cov_pct:.1f}% ground coverage limits, mandatory setbacks, and open spaces. "
+            f"Unconsumed FSI headroom of +{fsi_headroom:.3f} FSI (+{fsi_headroom_sqft:,.0f} sq.ft.) remains available for vertical expansion."
+        )
+
         now_iso = datetime.datetime.now(datetime.timezone.utc).isoformat()
         scen_name = scenario_name or f"{typ_params.typology_label} Feasibility Scenario"
 
@@ -185,6 +199,13 @@ class DevelopmentScenarioGenerator:
             validation_status=ScenarioValidationStatus.WITHIN_INDICATIVE_LIMITS,
             validation_messages=[],
             is_statutory_compliant=True,
+            permissible_fsi=target_fsi,
+            statutory_max_bua_sqm=max_statutory_bua_sqm,
+            statutory_max_bua_sqft=statutory_max_bua_sqft,
+            fsi_headroom=fsi_headroom,
+            fsi_headroom_sqft=fsi_headroom_sqft,
+            fsi_consumption_efficiency_pct=fsi_eff_pct,
+            statutory_comparison_rationale=rationale_note,
             created_at=now_iso,
             updated_at=now_iso,
             created_by="QuantumEstateX_Engine",

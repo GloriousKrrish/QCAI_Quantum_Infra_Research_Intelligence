@@ -181,7 +181,7 @@ class QAOAExecutionEngine:
                 "probability": round(m.probability, 4),
                 "energy": round(m.energy, 4),
             }
-            for m in decoded.top_measurements[:5]
+            for m in decoded.top_measurements[:8]
         ]
 
         is_successful = bool(opt_res.success) or (best_energy is not None and not np.isnan(best_energy) and not np.isinf(best_energy))
@@ -215,6 +215,7 @@ class QAOAExecutionEngine:
                 "expected_energy": round(decoded.expected_energy, 4),
                 "two_qubit_gates": circuit_metrics["two_qubit_gates"],
                 "total_gates": circuit_metrics["total_gates"],
+                "gate_counts": circuit_metrics.get("gate_counts", {}),
                 "convergence_trajectory": [asdict(t) for t in trajectory],
                 "top_candidates": top_bitstrings,
             },

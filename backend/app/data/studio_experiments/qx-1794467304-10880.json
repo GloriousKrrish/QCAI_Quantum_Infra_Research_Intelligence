@@ -1,0 +1,617 @@
+{
+  "execution_id": "qx-1794467304-10880",
+  "problem_name": "Imported Quantum Research Circuit",
+  "domain_label": "Quantum Research Lab Bridge",
+  "timestamp": "2026-11-12T07:08:24Z",
+  "reproducibility_hash": "ca68ed1384b903256ffd2bc0ca4d5e404fac5a1203a4aa3b3fed070741f1b1f0",
+  "circuit_explorer": {
+    "num_qubits": 2,
+    "num_clbits": 2,
+    "qubit_wires": [
+      {
+        "id": 0,
+        "label": "q_0",
+        "initial_state": "|0\u27e9"
+      },
+      {
+        "id": 1,
+        "label": "q_1",
+        "initial_state": "|0\u27e9"
+      }
+    ],
+    "clbit_wires": [
+      {
+        "id": 0,
+        "label": "c_0"
+      },
+      {
+        "id": 1,
+        "label": "c_1"
+      }
+    ],
+    "instructions": [
+      {
+        "step": 0,
+        "gate": "H",
+        "display_name": "H",
+        "qubits": [
+          0
+        ],
+        "clbits": [],
+        "controls": [],
+        "targets": [
+          0
+        ],
+        "params": [],
+        "is_controlled": false,
+        "description": "Hadamard gate: creates equal superposition state (|0\u27e9 + |1\u27e9)/\u221a2."
+      },
+      {
+        "step": 1,
+        "gate": "CX",
+        "display_name": "CX",
+        "qubits": [
+          0,
+          1
+        ],
+        "clbits": [],
+        "controls": [
+          0
+        ],
+        "targets": [
+          1
+        ],
+        "params": [],
+        "is_controlled": true,
+        "description": "Controlled-NOT (CX) gate: entangles control and target qubits."
+      },
+      {
+        "step": 2,
+        "gate": "RY",
+        "display_name": "RY",
+        "qubits": [
+          1
+        ],
+        "clbits": [],
+        "controls": [],
+        "targets": [
+          1
+        ],
+        "params": [
+          0.7854
+        ],
+        "is_controlled": false,
+        "description": "Ry(\u03b8) gate: single-qubit rotation around Y axis by angle \u03b8."
+      }
+    ],
+    "depth": 3,
+    "total_gates": 3,
+    "two_qubit_gates": 1,
+    "gate_counts": {
+      "h": 1,
+      "cx": 1,
+      "ry": 1
+    },
+    "qasm": "OPENQASM 2.0;\ninclude \"qelib1.inc\";\nqreg q[2];\ncreg c[2];\nh q[0];\ncx q[0],q[1];\nry(0.785398) q[1];",
+    "ascii_diagram": "     \u250c\u2500\u2500\u2500\u2510                   \nq_0: \u2524 H \u251c\u2500\u2500\u25a0\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\n     \u2514\u2500\u2500\u2500\u2518\u250c\u2500\u2534\u2500\u2510\u250c\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2510\nq_1: \u2500\u2500\u2500\u2500\u2500\u2524 X \u251c\u2524 Ry(0.7854) \u251c\n          \u2514\u2500\u2500\u2500\u2518\u2514\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2518\nc: 2/\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\n                             ",
+    "transpiled": {
+      "basis_gates": [
+        "u",
+        "cx"
+      ],
+      "depth": 3,
+      "total_gates": 3,
+      "two_qubit_gates": 1,
+      "gate_counts": {
+        "u": 2,
+        "cx": 1
+      },
+      "instructions": [
+        {
+          "step": 0,
+          "gate": "U",
+          "display_name": "U",
+          "qubits": [
+            0
+          ],
+          "clbits": [],
+          "controls": [],
+          "targets": [
+            0
+          ],
+          "params": [
+            1.5708,
+            0.0,
+            3.14159
+          ],
+          "is_controlled": false,
+          "description": null
+        },
+        {
+          "step": 1,
+          "gate": "CX",
+          "display_name": "CX",
+          "qubits": [
+            0,
+            1
+          ],
+          "clbits": [],
+          "controls": [
+            0
+          ],
+          "targets": [
+            1
+          ],
+          "params": [],
+          "is_controlled": true,
+          "description": null
+        },
+        {
+          "step": 2,
+          "gate": "U",
+          "display_name": "U",
+          "qubits": [
+            1
+          ],
+          "clbits": [],
+          "controls": [],
+          "targets": [
+            1
+          ],
+          "params": [
+            0.7854,
+            0.0,
+            0.0
+          ],
+          "is_controlled": false,
+          "description": null
+        }
+      ],
+      "ascii_diagram": "     \u250c\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2510                      \nq_0: \u2524 U(\u03c0/2,0,\u03c0) \u251c\u2500\u2500\u25a0\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\n     \u2514\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2518\u250c\u2500\u2534\u2500\u2510\u250c\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2510\nq_1: \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2524 X \u251c\u2524 U(0.7854,0,0) \u251c\n                   \u2514\u2500\u2500\u2500\u2518\u2514\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2518\nc: 2/\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\n                                         ",
+      "qasm": "OPENQASM 2.0;\ninclude \"qelib1.inc\";\nqreg q[2];\ncreg c[2];\nu(pi/2,0,pi) q[0];\ncx q[0],q[1];\nu(0.785398,0,0) q[1];"
+    }
+  },
+  "state_explorer": {
+    "is_statevector_computed": true,
+    "qubit_count": 2,
+    "total_dimension": 4,
+    "statevector_skipped_reason": null,
+    "amplitudes": [
+      {
+        "index": 0,
+        "bitstring": "00",
+        "ket": "|00\u27e9",
+        "real": 0.653282,
+        "imag": 0.0,
+        "magnitude": 0.653282,
+        "probability": 0.426777,
+        "phase_rad": 0.0,
+        "phase_deg": 0.0
+      },
+      {
+        "index": 1,
+        "bitstring": "01",
+        "ket": "|01\u27e9",
+        "real": -0.270598,
+        "imag": 0.0,
+        "magnitude": 0.270598,
+        "probability": 0.073223,
+        "phase_rad": 3.1416,
+        "phase_deg": 180.0
+      },
+      {
+        "index": 2,
+        "bitstring": "10",
+        "ket": "|10\u27e9",
+        "real": 0.270598,
+        "imag": 0.0,
+        "magnitude": 0.270598,
+        "probability": 0.073223,
+        "phase_rad": 0.0,
+        "phase_deg": 0.0
+      },
+      {
+        "index": 3,
+        "bitstring": "11",
+        "ket": "|11\u27e9",
+        "real": 0.653282,
+        "imag": 0.0,
+        "magnitude": 0.653282,
+        "probability": 0.426777,
+        "phase_rad": 0.0,
+        "phase_deg": 0.0
+      }
+    ],
+    "top_states": [
+      {
+        "index": 0,
+        "bitstring": "00",
+        "ket": "|00\u27e9",
+        "real": 0.653282,
+        "imag": 0.0,
+        "magnitude": 0.653282,
+        "probability": 0.426777,
+        "phase_rad": 0.0,
+        "phase_deg": 0.0
+      },
+      {
+        "index": 3,
+        "bitstring": "11",
+        "ket": "|11\u27e9",
+        "real": 0.653282,
+        "imag": 0.0,
+        "magnitude": 0.653282,
+        "probability": 0.426777,
+        "phase_rad": 0.0,
+        "phase_deg": 0.0
+      },
+      {
+        "index": 1,
+        "bitstring": "01",
+        "ket": "|01\u27e9",
+        "real": -0.270598,
+        "imag": 0.0,
+        "magnitude": 0.270598,
+        "probability": 0.073223,
+        "phase_rad": 3.1416,
+        "phase_deg": 180.0
+      },
+      {
+        "index": 2,
+        "bitstring": "10",
+        "ket": "|10\u27e9",
+        "real": 0.270598,
+        "imag": 0.0,
+        "magnitude": 0.270598,
+        "probability": 0.073223,
+        "phase_rad": 0.0,
+        "phase_deg": 0.0
+      }
+    ],
+    "full_density_matrix_real": [
+      [
+        0.4268,
+        -0.1768,
+        0.1768,
+        0.4268
+      ],
+      [
+        -0.1768,
+        0.0732,
+        -0.0732,
+        -0.1768
+      ],
+      [
+        0.1768,
+        -0.0732,
+        0.0732,
+        0.1768
+      ],
+      [
+        0.4268,
+        -0.1768,
+        0.1768,
+        0.4268
+      ]
+    ],
+    "full_density_matrix_imag": [
+      [
+        0.0,
+        -0.0,
+        0.0,
+        0.0
+      ],
+      [
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      [
+        0.0,
+        -0.0,
+        0.0,
+        0.0
+      ],
+      [
+        0.0,
+        -0.0,
+        0.0,
+        0.0
+      ]
+    ],
+    "reduced_states": [
+      {
+        "qubit_index": 0,
+        "bloch_vector": {
+          "x": 0.0,
+          "y": -0.0,
+          "z": 0.0,
+          "length": 0.0
+        },
+        "spherical_coords": {
+          "theta_rad": 0.0,
+          "phi_rad": 0.0
+        },
+        "purity": 0.5,
+        "state_classification": "MAXIMALLY_MIXED",
+        "description": "Maximally mixed state at Bloch sphere center (entangled with system)",
+        "prob_0": 0.5,
+        "prob_1": 0.5,
+        "density_matrix": [
+          [
+            {
+              "real": 0.5,
+              "imag": 0.0
+            },
+            {
+              "real": 0.0,
+              "imag": 0.0
+            }
+          ],
+          [
+            {
+              "real": 0.0,
+              "imag": 0.0
+            },
+            {
+              "real": 0.5,
+              "imag": 0.0
+            }
+          ]
+        ]
+      },
+      {
+        "qubit_index": 1,
+        "bloch_vector": {
+          "x": 0.0,
+          "y": -0.0,
+          "z": 0.0,
+          "length": 0.0
+        },
+        "spherical_coords": {
+          "theta_rad": 0.0,
+          "phi_rad": 0.0
+        },
+        "purity": 0.5,
+        "state_classification": "MAXIMALLY_MIXED",
+        "description": "Maximally mixed state at Bloch sphere center (entangled with system)",
+        "prob_0": 0.5,
+        "prob_1": 0.5,
+        "density_matrix": [
+          [
+            {
+              "real": 0.5,
+              "imag": 0.0
+            },
+            {
+              "real": 0.0,
+              "imag": 0.0
+            }
+          ],
+          [
+            {
+              "real": 0.0,
+              "imag": 0.0
+            },
+            {
+              "real": 0.5,
+              "imag": 0.0
+            }
+          ]
+        ]
+      }
+    ],
+    "von_neumann_entropy": 0.0,
+    "entanglement_concurrence": 1.0
+  },
+  "execution_monitor": {
+    "execution_id": "qx-1794467304-10880",
+    "algorithm": "Research Lab Circuit Experiment (2 Qubits)",
+    "backend": "Qiskit AerSimulator (Classical CPU Simulation)",
+    "shots": 2048,
+    "num_qubits": 2,
+    "circuit_depth": 3,
+    "status": "SUCCESS",
+    "total_runtime_ms": 44.97,
+    "stages": [
+      {
+        "stage_id": 1,
+        "name": "Problem Ingestion & Objective Modeling",
+        "description": "Formulated 2-variable optimization model with linear returns and quadratic penalties.",
+        "status": "COMPLETED",
+        "elapsed_ms": 0.24,
+        "timestamp": "2026-11-12T07:08:24Z"
+      },
+      {
+        "stage_id": 2,
+        "name": "QUBO to Ising Spin Hamiltonian Compilation",
+        "description": "Mapped binary variables x_i \u2208 {0, 1} to Pauli spins \u03c3_i^z \u2208 {-1, +1} with 0 coupling edges.",
+        "status": "COMPLETED",
+        "elapsed_ms": 0.1,
+        "timestamp": "2026-11-12T07:08:24Z"
+      },
+      {
+        "stage_id": 3,
+        "name": "Research Lab Circuit Ingestion",
+        "description": "Ingested 2-qubit circuit with 3 gate operations from Research Laboratory.",
+        "status": "COMPLETED",
+        "elapsed_ms": 0.0,
+        "timestamp": "2026-11-12T07:08:24Z"
+      },
+      {
+        "stage_id": 4,
+        "name": "Transpilation & Hardware Basis Mapping",
+        "description": "Decomposed ansatz into native basis gates ['u', 'cx']; depth=3.",
+        "status": "COMPLETED",
+        "elapsed_ms": 16.08,
+        "timestamp": "2026-11-12T07:08:24Z"
+      },
+      {
+        "stage_id": 5,
+        "name": "Direct Aer Statevector Simulation",
+        "description": "Direct statevector evaluation on Qiskit Aer for concrete 2-qubit research circuit.",
+        "status": "COMPLETED",
+        "elapsed_ms": 0.9,
+        "timestamp": "2026-11-12T07:08:24Z"
+      },
+      {
+        "stage_id": 6,
+        "name": "High-Shot Quantum Measurement Sampling",
+        "description": "Collected 2048 projective measurement shots; best bitstring '11'.",
+        "status": "COMPLETED",
+        "elapsed_ms": 5.3,
+        "timestamp": "2026-11-12T07:08:24Z"
+      },
+      {
+        "stage_id": 7,
+        "name": "Quantum State & Density Matrix Analysis",
+        "description": "Computed 4-dimensional statevector & 2 reduced Bloch spheres.",
+        "status": "COMPLETED",
+        "elapsed_ms": 2.17,
+        "timestamp": "2026-11-12T07:08:24Z"
+      }
+    ],
+    "iterations_history": [
+      {
+        "iteration": 1,
+        "parameters": [],
+        "parameter_labels": [],
+        "energy": 0.0,
+        "best_energy_so_far": 0.0,
+        "runtime_ms": 0.88
+      }
+    ],
+    "final_objective": 0.0,
+    "best_bitstring": "11"
+  },
+  "measurement_explorer": {
+    "total_shots": 2048,
+    "unique_outcomes": 4,
+    "most_frequent_outcome": "11",
+    "most_frequent_probability": 0.4238,
+    "best_measured_outcome": "11",
+    "best_measured_energy": 0.0,
+    "best_feasible_outcome": "11",
+    "best_feasible_energy": 0.0,
+    "feasibility_percentage": 0.0,
+    "infeasible_percentage": 100.0,
+    "ground_state_probability": 1.0,
+    "distribution": [
+      {
+        "bitstring": "11",
+        "count": 868,
+        "probability": 0.4238,
+        "energy": 0.0,
+        "is_feasible": false,
+        "rank": 1
+      },
+      {
+        "bitstring": "00",
+        "count": 862,
+        "probability": 0.4209,
+        "energy": 0.0,
+        "is_feasible": false,
+        "rank": 2
+      },
+      {
+        "bitstring": "10",
+        "count": 174,
+        "probability": 0.085,
+        "energy": 0.0,
+        "is_feasible": false,
+        "rank": 3
+      },
+      {
+        "bitstring": "01",
+        "count": 144,
+        "probability": 0.0703,
+        "energy": 0.0,
+        "is_feasible": false,
+        "rank": 4
+      }
+    ],
+    "raw_counts": {
+      "11": 868,
+      "00": 862,
+      "10": 174,
+      "01": 144
+    }
+  },
+  "hamiltonian_explorer": {
+    "num_variables": 2,
+    "variable_names": [
+      "q_0",
+      "q_1"
+    ],
+    "qubo_matrix": {},
+    "ising_linear_terms": {},
+    "ising_quadratic_terms": {},
+    "ising_offset": 0.0,
+    "pauli_string": "",
+    "expected_energy": 0.0,
+    "ground_state_energy_exact": 0.0,
+    "optimality_gap": null,
+    "energy_history": [
+      0.0
+    ]
+  },
+  "noise_laboratory": {
+    "noise_model_description": "Depolarizing Noise (gate error p=0.050, readout flip=0.020)",
+    "noise_config": {
+      "noise_type": "depolarizing",
+      "error_probability": 0.05,
+      "readout_error_rate": 0.02,
+      "t1_ns": 50000.0,
+      "t2_ns": 30000.0,
+      "gate_time_ns": 50.0
+    },
+    "total_variation_distance": 0.0752,
+    "quantum_fidelity": 0.9954,
+    "purity_loss_percentage": 0.46,
+    "ground_state_prob_ideal": 1.0,
+    "ground_state_prob_noisy": 1.0,
+    "side_by_side_distribution": [
+      {
+        "bitstring": "11",
+        "ideal_statevector_prob": 0.4238,
+        "ideal_shot_prob": 0.4238,
+        "noisy_shot_prob": 0.3853,
+        "ideal_counts": 868,
+        "noisy_counts": 789
+      },
+      {
+        "bitstring": "00",
+        "ideal_statevector_prob": 0.4209,
+        "ideal_shot_prob": 0.4209,
+        "noisy_shot_prob": 0.3843,
+        "ideal_counts": 862,
+        "noisy_counts": 787
+      },
+      {
+        "bitstring": "10",
+        "ideal_statevector_prob": 0.085,
+        "ideal_shot_prob": 0.085,
+        "noisy_shot_prob": 0.1216,
+        "ideal_counts": 174,
+        "noisy_counts": 249
+      },
+      {
+        "bitstring": "01",
+        "ideal_statevector_prob": 0.0703,
+        "ideal_shot_prob": 0.0703,
+        "noisy_shot_prob": 0.1089,
+        "ideal_counts": 144,
+        "noisy_counts": 223
+      }
+    ],
+    "hardware_disclaimer": "Qiskit Aer Noise Simulation utilizes mathematical channel models (Kraus operators / Pauli channels). While representative of physical error trends, it is executed locally on CPU and does not claim exact equivalence to cryogenically calibrated physical quantum hardware processors."
+  },
+  "business_solution": null,
+  "system_environment": {
+    "qiskit_version": "2.6.2",
+    "qiskit_aer_version": "0.18.2",
+    "numpy_version": "2.3.5",
+    "simulation_backend": "Qiskit AerSimulator (C++ CPU)"
+  }
+}

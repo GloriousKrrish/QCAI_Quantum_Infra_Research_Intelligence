@@ -57,22 +57,28 @@ class IntelligenceOrchestrator:
             if request.custom_parcel:
                 raw_parcel = request.custom_parcel
             elif request.parcel_id:
-                # Lookup or generate standard candidate parcel
-                from .optimization_integration import DEFAULT_CANDIDATE_PARCELS
-                parcels_map = {p["id"]: p for p in DEFAULT_CANDIDATE_PARCELS}
-                raw_parcel = parcels_map.get(request.parcel_id, {
-                    "id": request.parcel_id,
-                    "name": f"Parcel {request.parcel_id}",
-                    "latitude": 18.55,
-                    "longitude": 73.80,
-                    "area_acres": 5.0,
-                    "price_crore": request.budget_cr * 0.5,
-                    "road_score": 75.0,
-                    "transit_score": 70.0,
-                    "environmental_hazard_penalty": 10.0,
-                    "electricity_score": 80.0,
-                    "zone_type": "residential",
-                })
+                # First check database for registered parcel
+                from backend.app.engines.real_estate.land_intelligence import get_parcel_by_id
+                db_p = get_parcel_by_id(request.parcel_id)
+                if db_p:
+                    raw_parcel = db_p
+                else:
+                    # Lookup in default candidates map or fallback
+                    from .optimization_integration import DEFAULT_CANDIDATE_PARCELS
+                    parcels_map = {p["id"]: p for p in DEFAULT_CANDIDATE_PARCELS}
+                    raw_parcel = parcels_map.get(request.parcel_id, {
+                        "id": request.parcel_id,
+                        "name": f"Parcel {request.parcel_id}",
+                        "latitude": 18.55,
+                        "longitude": 73.80,
+                        "area_acres": 5.0,
+                        "price_crore": request.budget_cr * 0.5,
+                        "road_score": 75.0,
+                        "transit_score": 70.0,
+                        "environmental_hazard_penalty": 10.0,
+                        "electricity_score": 80.0,
+                        "zone_type": "residential",
+                    })
             else:
                 raise ValueError("Must provide either 'parcel_id' or 'custom_parcel'.")
 

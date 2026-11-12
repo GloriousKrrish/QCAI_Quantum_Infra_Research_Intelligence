@@ -16,6 +16,7 @@ import uuid
 from typing import Any, Dict, List, Optional
 
 from backend.app.engines.data_acquisition.config import SQLITE_DB_PATH
+from .building_typology import get_typology_registry
 from .config import SQFT_PER_SQM
 from .massing_engine import get_massing_engine
 from .regulatory_engine import get_regulatory_engine
@@ -45,15 +46,8 @@ class DevelopmentScenarioRepository:
         self.init_table()
 
     def _get_connection(self) -> sqlite3.Connection:
-        conn = getattr(_local, "scenario_connection", None)
-        if conn is None:
-            conn = sqlite3.connect(self.db_path, check_same_thread=False)
-            conn.row_factory = sqlite3.Row
-            conn.execute("PRAGMA journal_mode=WAL;")
-            conn.execute("PRAGMA synchronous=NORMAL;")
-            conn.execute("PRAGMA foreign_keys=ON;")
-            _local.scenario_connection = conn
-        return conn
+        from backend.app.core.database import get_db_connection
+        return get_db_connection(self.db_path)
 
     def init_table(self) -> None:
         """Create development_scenarios table and indexes if they do not exist."""
@@ -132,8 +126,23 @@ class DevelopmentScenarioRepository:
         data = json.loads(row["scenario_data"])
         return DevelopmentScenario.model_validate(data)
 
-    def list_scenarios_for_parcel(self, parcel_id: str) -> List[DevelopmentScenario]:
-        """List all development scenarios created for a given parcel."""
+    @staticmethod
+    def _scenario_signature(s: DevelopmentScenario) -> tuple:
+        """Structural uniqueness signature for eliminating identical duplicate scenarios."""
+        typ = s.typology.value if hasattr(s.typology, "value") else str(s.typology)
+        return (
+            s.parcel_id,
+            typ,
+            round(float(s.achieved_fsi), 3),
+            round(float(s.total_bua_sqft), 1),
+            round(float(s.estimated_cost_crore), 2),
+            int(s.estimated_duration_months),
+            len(s.blocks),
+            s.scenario_name if s.parent_scenario_id else "",
+        )
+
+    def list_scenarios_for_parcel(self, parcel_id: str, deduplicate: bool = True) -> List[DevelopmentScenario]:
+        """List unique development scenarios created for a given parcel."""
         conn = self._get_connection()
         rows = conn.execute(
             "SELECT scenario_data FROM development_scenarios WHERE parcel_id = ? ORDER BY updated_at DESC;",
@@ -141,13 +150,54 @@ class DevelopmentScenarioRepository:
         ).fetchall()
 
         scenarios = []
+        seen_sigs = set()
         for r in rows:
             try:
                 data = json.loads(r["scenario_data"])
-                scenarios.append(DevelopmentScenario.model_validate(data))
+                scen = DevelopmentScenario.model_validate(data)
+                if deduplicate:
+                    sig = self._scenario_signature(scen)
+                    if sig in seen_sigs:
+                        continue
+                    seen_sigs.add(sig)
+                scenarios.append(scen)
             except Exception as e:
                 logger.error(f"Error parsing scenario record: {e}")
         return scenarios
+
+    def cleanup_duplicate_scenarios(self, parcel_id: Optional[str] = None) -> int:
+        """Remove historical structurally identical duplicate rows while keeping the latest unique scenario per signature."""
+        conn = self._get_connection()
+        if parcel_id:
+            rows = conn.execute(
+                "SELECT scenario_id, scenario_data FROM development_scenarios WHERE parcel_id = ? ORDER BY updated_at DESC;",
+                (parcel_id,),
+            ).fetchall()
+        else:
+            rows = conn.execute(
+                "SELECT scenario_id, scenario_data FROM development_scenarios ORDER BY updated_at DESC;",
+            ).fetchall()
+
+        seen_sigs = set()
+        to_delete: List[str] = []
+        for r in rows:
+            try:
+                scen = DevelopmentScenario.model_validate(json.loads(r["scenario_data"]))
+                sig = self._scenario_signature(scen)
+                if sig in seen_sigs:
+                    to_delete.append(r["scenario_id"])
+                else:
+                    seen_sigs.add(sig)
+            except Exception:
+                continue
+
+        if to_delete:
+            with conn:
+                conn.executemany(
+                    "DELETE FROM development_scenarios WHERE scenario_id = ?;",
+                    [(sid,) for sid in to_delete],
+                )
+        return len(to_delete)
 
     def delete_scenario(self, scenario_id: str) -> bool:
         """Delete a scenario from the database."""
@@ -265,6 +315,15 @@ class DevelopmentScenarioRepository:
         scenario.ground_coverage_pct = round((tot_footprint / max(1.0, scenario.net_plot_area_sqm)) * 100.0, 2)
         scenario.open_space_sqm = round(max(0.0, scenario.net_plot_area_sqm - tot_footprint), 2)
         scenario.open_space_pct = round((scenario.open_space_sqm / max(1.0, scenario.net_plot_area_sqm)) * 100.0, 2)
+
+        # Recalculate cost, parking, and duration using typology benchmarks
+        typ_params = get_typology_registry().get_typology(scenario.typology)
+        scenario.parking_bays_required = max(1, int((tot_bua / 100.0) * typ_params.parking_norm_ecs_per_100sqm))
+        scenario.parking_bays_provided = scenario.parking_bays_required
+        scenario.estimated_cost_crore = round((scenario.total_bua_sqft * typ_params.indicative_cost_per_sqft) / 10_000_000.0, 2)
+        max_floors = max([b.floor_count for b in updated_blocks], default=1)
+        scenario.estimated_duration_months = typ_params.construction_speed_months_base + max(0, (max_floors - 10))
+        scenario.updated_at = datetime.datetime.now(datetime.timezone.utc).isoformat()
 
         # Re-validate with regulatory engine
         reg_engine = get_regulatory_engine()

@@ -10,9 +10,9 @@ and returns full financial, computational, and physical decodings.
 from __future__ import annotations
 
 import time
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple, Union
 import numpy as np
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 from ..optimization.qubo.qubo_model import QUBOModel
 from ..optimization.qubo.qubo_ising_converter import IsingModel
@@ -37,27 +37,35 @@ from .experiment_registry import QuantumExperimentRegistry
 
 
 class CandidateParcelInput(BaseModel):
-    id: str = Field(..., description="Unique parcel identifier, e.g. 'P1'")
-    name: str = Field(..., description="Parcel label, e.g. 'Hinjawadi Tech Zone'")
-    cost_crore: float = Field(..., gt=0, description="Acquisition cost in ₹ Crore")
-    expected_return_crore: float = Field(..., gt=0, description="Expected financial return in ₹ Crore")
-    area_acres: Optional[float] = Field(default=5.0, description="Land area in acres")
+    id: str = Field(..., min_length=1, description="Unique parcel identifier, e.g. 'P1' or 'PUNE-001'")
+    name: str = Field(..., min_length=1, description="Parcel label, e.g. 'Hinjawadi Tech Zone'")
+    cost_crore: float = Field(..., gt=0, le=50000.0, description="Acquisition cost in ₹ Crore")
+    expected_return_crore: float = Field(..., gt=0, le=50000.0, description="Expected financial return in ₹ Crore")
+    area_acres: Optional[float] = Field(default=5.0, gt=0, description="Land area in acres")
     zone_type: Optional[str] = Field(default="Commercial IT", description="Zoning classification")
 
 
 class IncompatibilityConstraintInput(BaseModel):
-    parcel_a: str = Field(..., description="Parcel ID or Name")
-    parcel_b: str = Field(..., description="Parcel ID or Name")
+    parcel_a: str = Field(..., min_length=1, description="Parcel ID or Name")
+    parcel_b: str = Field(..., min_length=1, description="Parcel ID or Name")
     reason: Optional[str] = Field(default="Mutual zoning exclusion / geographic risk limit")
 
 
 class LandPortfolioOptimizationRequest(BaseModel):
-    candidate_parcels: List[CandidateParcelInput] = Field(
-        ...,
-        min_length=2,
-        description="List of candidate parcels to select from",
+    all_parcels: bool = Field(
+        default=False,
+        description="Explicit flag to intentionally select and optimize across all registered canonical Pune parcels.",
     )
-    budget_crore: float = Field(..., gt=0, description="Maximum total acquisition budget in ₹ Crore")
+    candidate_parcels: Optional[List[Union[str, CandidateParcelInput, Dict[str, Any]]]] = Field(
+        default=None,
+        description="List of candidate parcels to select from. Accepts string IDs (e.g. ['PUNE-001', 'PUNE-002']), full parcel dictionaries, or CandidateParcelInput objects. Requires at least 2 distinct parcels. If omitted or empty, all_parcels must be set to True to evaluate all parcels.",
+    )
+    budget_crore: float = Field(
+        ...,
+        gt=0,
+        le=50000.0,
+        description="Maximum total acquisition budget in ₹ Crore (must be > 0 and <= 50,000 Cr)",
+    )
     incompatibilities: Optional[List[IncompatibilityConstraintInput]] = Field(
         default_factory=list,
         description="Pairs of parcels that cannot be acquired together",
@@ -67,6 +75,125 @@ class LandPortfolioOptimizationRequest(BaseModel):
     optimizer_name: str = Field(default="COBYLA", description="Classical optimizer for QAOA angles")
     include_classical: bool = Field(default=True, description="Run exact classical and heuristic baselines")
     seed: Optional[int] = Field(default=42, description="Random seed for reproducibility")
+
+    @model_validator(mode="before")
+    @classmethod
+    def normalize_and_validate_request(cls, data: Any) -> Any:
+        from backend.app.engines.real_estate.land_intelligence import get_all_parcels, get_parcel_by_id
+
+        if not isinstance(data, dict):
+            return data
+
+        all_parcels = bool(data.get("all_parcels", False) or data.get("select_all", False))
+        raw_parcels = data.get("candidate_parcels")
+
+        # 1. Intentional selection of all registered parcels
+        if all_parcels:
+            if raw_parcels is None or (isinstance(raw_parcels, list) and len(raw_parcels) == 0):
+                all_canonical = get_all_parcels()
+                if not all_canonical:
+                    raise ValueError("No canonical land parcels available in system.")
+                data["candidate_parcels"] = [
+                    CandidateParcelInput(
+                        id=p.id,
+                        name=p.name,
+                        cost_crore=float(p.price_crore),
+                        # Gross expected return = acquisition cost * (1 + projected ROI%) so ROI = (return - cost) / cost
+                        expected_return_crore=round(float(p.price_crore) * (1.0 + float(p.projected_return_pct) / 100.0), 4),
+                        area_acres=float(p.area_acres),
+                        zone_type=getattr(p, "zone_type", "Commercial IT"),
+                    )
+                    for p in all_canonical
+                ]
+                return data
+
+        # 2. Safety Rule: Missing or empty parcel list must NOT silently select all parcels
+        if raw_parcels is None:
+            raise ValueError(
+                "Missing parcel selection. Please provide a list of at least 2 candidate parcels, "
+                "or explicitly set 'all_parcels': true to evaluate the full portfolio."
+            )
+
+        if not isinstance(raw_parcels, list):
+            raise ValueError(f"candidate_parcels must be a list, received {type(raw_parcels).__name__}")
+
+        if len(raw_parcels) == 0:
+            raise ValueError(
+                "Candidate parcel list is empty. Please provide at least 2 candidate parcels, "
+                "or explicitly set 'all_parcels': true to evaluate the full portfolio."
+            )
+
+        normalized: List[CandidateParcelInput] = []
+        seen_ids: set = set()
+
+        for idx, item in enumerate(raw_parcels):
+            parcel_obj: Optional[CandidateParcelInput] = None
+            if isinstance(item, CandidateParcelInput):
+                parcel_obj = item
+            elif isinstance(item, str):
+                pid = item.strip()
+                if not pid:
+                    raise ValueError(f"Parcel identifier at index {idx} cannot be blank.")
+                found = get_parcel_by_id(pid)
+                if not found:
+                    raise ValueError(
+                        f"Unknown parcel identifier '{pid}' at index {idx}. "
+                        f"Must match a registered Pune parcel ID (e.g. PUNE-001 through PUNE-008) or provide complete parcel object."
+                    )
+                parcel_obj = CandidateParcelInput(
+                    id=found.id,
+                    name=found.name,
+                    cost_crore=float(found.price_crore),
+                    expected_return_crore=round(
+                        float(found.price_crore) * (1.0 + float(found.projected_return_pct) / 100.0), 4
+                    ),
+                    area_acres=float(found.area_acres),
+                    zone_type=getattr(found, "zone_type", "Commercial IT"),
+                )
+            elif isinstance(item, dict):
+                if "id" in item and ("cost_crore" not in item or "expected_return_crore" not in item):
+                    pid = str(item["id"]).strip()
+                    found = get_parcel_by_id(pid)
+                    if found:
+                        parcel_obj = CandidateParcelInput(
+                            id=found.id,
+                            name=item.get("name", found.name),
+                            cost_crore=float(item.get("cost_crore", found.price_crore)),
+                            expected_return_crore=float(
+                                item.get(
+                                    "expected_return_crore",
+                                    round(float(found.price_crore) * (1.0 + float(found.projected_return_pct) / 100.0), 4),
+                                )
+                            ),
+                            area_acres=float(item.get("area_acres", found.area_acres)),
+                            zone_type=item.get("zone_type", getattr(found, "zone_type", "Commercial IT")),
+                        )
+                if parcel_obj is None:
+                    try:
+                        parcel_obj = CandidateParcelInput(**item)
+                    except Exception as ex:
+                        raise ValueError(f"Malformed parcel object at index {idx}: {ex}") from ex
+            else:
+                raise ValueError(
+                    f"Invalid parcel item type at index {idx}: expected string ID or parcel dictionary, received {type(item).__name__}"
+                )
+
+            # Check duplicate ID
+            if parcel_obj.id in seen_ids:
+                raise ValueError(
+                    f"Duplicate parcel identifier '{parcel_obj.id}' detected at index {idx}. "
+                    f"Each candidate parcel in the portfolio must be unique."
+                )
+            seen_ids.add(parcel_obj.id)
+            normalized.append(parcel_obj)
+
+        if len(normalized) < 2:
+            raise ValueError(
+                f"Portfolio optimization requires at least 2 candidate parcels to select between (received {len(normalized)})."
+            )
+
+        data["candidate_parcels"] = normalized
+        return data
 
 
 class SelectedParcelDetail(BaseModel):
@@ -99,6 +226,7 @@ class SolverComparisonEntry(BaseModel):
     selected_parcel_names: List[str]
     total_cost_crore: float
     total_return_crore: float
+    roi_percent: Optional[float] = None
     objective_value: float
     energy: float
     is_feasible: bool
@@ -208,7 +336,7 @@ class QuantumLandPortfolioOptimizer:
         if req.include_classical:
             # A. Exact Brute Force (or HiGHS MILP)
             exact_res = ClassicalSolverEngine.solve(
-                solver_type=SolverType.EXACT_BRUTE_FORCE if qubo_model.num_variables <= 18 else SolverType.CLASSICAL_MILP,
+                solver_type=SolverType.EXACT_BRUTE_FORCE if qubo_model.num_variables <= 18 else SolverType.HIGHS_MILP,
                 qubo=qubo_model,
                 seed=req.seed,
             )
@@ -222,6 +350,7 @@ class QuantumLandPortfolioOptimizer:
                     selected_parcel_names=[p.name for p in exact_decoded.selected_parcels],
                     total_cost_crore=exact_decoded.total_cost_crore,
                     total_return_crore=exact_decoded.total_expected_return_crore,
+                    roi_percent=exact_decoded.roi_percent,
                     objective_value=exact_decoded.total_expected_return_crore,
                     energy=exact_res.energy,
                     is_feasible=exact_decoded.is_budget_feasible and exact_decoded.is_incompatibility_feasible,
@@ -248,6 +377,7 @@ class QuantumLandPortfolioOptimizer:
                     selected_parcel_names=[p.name for p in sa_decoded.selected_parcels],
                     total_cost_crore=sa_decoded.total_cost_crore,
                     total_return_crore=sa_decoded.total_expected_return_crore,
+                    roi_percent=sa_decoded.roi_percent,
                     objective_value=sa_decoded.total_expected_return_crore,
                     energy=sa_res.energy,
                     is_feasible=sa_decoded.is_budget_feasible and sa_decoded.is_incompatibility_feasible,
@@ -288,6 +418,7 @@ class QuantumLandPortfolioOptimizer:
                 selected_parcel_names=[p.name for p in qaoa_decoded.selected_parcels],
                 total_cost_crore=qaoa_decoded.total_cost_crore,
                 total_return_crore=qaoa_decoded.total_expected_return_crore,
+                roi_percent=qaoa_decoded.roi_percent,
                 objective_value=qaoa_decoded.total_expected_return_crore,
                 energy=qaoa_res.energy,
                 is_feasible=qaoa_decoded.is_budget_feasible and qaoa_decoded.is_incompatibility_feasible,
@@ -297,14 +428,20 @@ class QuantumLandPortfolioOptimizer:
         )
 
         # Top measurement distribution entries for plotting (first 8)
-        prob_distribution = [
-            {
-                "bitstring": item.get("bitstring", ""),
-                "probability": float(item.get("probability", 0.0)),
-                "is_optimal": item.get("bitstring", "") == qaoa_res.optimal_bitstring,
-            }
-            for item in (qaoa_res.top_bitstrings or [])[:8]
-        ]
+        prob_distribution = []
+        for item in (qaoa_res.top_bitstrings or [])[:8]:
+            prob_val = float(item.get("probability", 0.0))
+            counts_val = int(item.get("counts", round(prob_val * req.qaoa_shots)))
+            prob_distribution.append(
+                {
+                    "bitstring": item.get("bitstring", ""),
+                    "counts": counts_val,
+                    "probability": round(prob_val, 4),
+                    "percentage": round(prob_val * 100.0, 2),
+                    "energy": round(float(item.get("energy", 0.0)), 4) if item.get("energy") is not None else None,
+                    "is_optimal": item.get("bitstring", "") == qaoa_res.optimal_bitstring,
+                }
+            )
 
         # ── 6. Independent Solution Validation ───────────────────────────────
         val_report: ValidationResultSchema = IndependentSolutionValidator.validate(
@@ -329,6 +466,47 @@ class QuantumLandPortfolioOptimizer:
 
         total_elapsed_ms = (time.perf_counter() - start_time) * 1000.0
 
+        opt_gammas = [round(float(a), 5) for a in qaoa_res.extra_metadata.get("optimal_gammas", [])]
+        opt_betas = [round(float(a), 5) for a in qaoa_res.extra_metadata.get("optimal_betas", [])]
+
+        variable_mapping = []
+        for q_idx, v_name in enumerate(qubo_model.variable_names):
+            if q_idx < len(parcels):
+                p_ref = parcels[q_idx]
+                variable_mapping.append({
+                    "qubit": f"q_{q_idx}",
+                    "variable": v_name,
+                    "role": "PARCEL_DECISION",
+                    "parcel_id": p_ref.id,
+                    "parcel_name": p_ref.name,
+                    "cost_crore": p_ref.cost_crore,
+                })
+            else:
+                variable_mapping.append({
+                    "qubit": f"q_{q_idx}",
+                    "variable": v_name,
+                    "role": "BUDGET_SLACK",
+                    "parcel_id": None,
+                    "parcel_name": f"Budget Slack Bit {q_idx - len(parcels)}",
+                    "cost_crore": None,
+                })
+
+        sorted_couplings = sorted(
+            [
+                {"pair": [i, j], "j_ij": round(float(val), 4)}
+                for (i, j), val in ising_model.quadratic_terms.items()
+                if abs(float(val)) > 1e-9
+            ],
+            key=lambda x: abs(x["j_ij"]),
+            reverse=True,
+        )[:10]
+
+        non_zero_fields = [
+            {"qubit": int(i), "h_i": round(float(val), 4)}
+            for i, val in sorted(ising_model.linear_terms.items())
+            if abs(float(val)) > 1e-9
+        ]
+
         return LandPortfolioOptimizationResponse(
             workflow_id=workflow_id,
             reproducibility_hash=rep_hash,
@@ -344,17 +522,27 @@ class QuantumLandPortfolioOptimizer:
             qaoa_solution=qaoa_decoded,
             qaoa_circuit_metrics={
                 "circuit_depth_p": req.qaoa_depth_p,
+                "actual_circuit_depth": int(qaoa_res.circuit_depth),
                 "num_qubits": qubo_model.num_variables,
+                "num_parameters": int(qaoa_res.num_parameters),
+                "total_gates": int(qaoa_res.extra_metadata.get("total_gates", 0)),
+                "two_qubit_gates": int(qaoa_res.extra_metadata.get("two_qubit_gates", 0)),
+                "gate_counts": qaoa_res.extra_metadata.get("gate_counts", {}),
                 "optimizer": req.optimizer_name,
                 "shots": req.qaoa_shots,
                 "optimal_energy": round(qaoa_res.energy, 6),
+                "expected_energy": qaoa_res.extra_metadata.get("expected_energy"),
+                "ground_state_probability": qaoa_res.extra_metadata.get("ground_state_probability"),
                 "qaoa_runtime_ms": round(qaoa_res.runtime_ms, 2),
-                "optimal_angles": [round(float(a), 4) for a in qaoa_res.extra_metadata.get("optimal_parameters", [])],
+                "optimal_gammas": opt_gammas,
+                "optimal_betas": opt_betas,
+                "optimal_angles": opt_gammas + opt_betas,
             },
             measurement_distribution=prob_distribution,
             classical_comparisons=classical_entries,
             qubo_formulation={
                 "variable_names": qubo_model.variable_names,
+                "variable_mapping": variable_mapping,
                 "num_variables": qubo_model.num_variables,
                 "offset": round(qubo_model.offset, 4),
                 "q_matrix": np.round(qubo_model.matrix, 4).tolist(),
@@ -363,6 +551,9 @@ class QuantumLandPortfolioOptimizer:
                 "num_spins": len(ising_model.h),
                 "offset_c0": round(ising_model.offset, 4),
                 "pauli_terms_count": len(ising_meta.get("pauli_strings", [])),
+                "non_zero_h_fields_count": len(non_zero_fields),
+                "h_fields_sample": non_zero_fields[:8],
+                "top_j_couplings": sorted_couplings,
                 "algebraic_equivalence_verified": ising_meta.get("verified_equivalence", True),
             },
             validation_report={

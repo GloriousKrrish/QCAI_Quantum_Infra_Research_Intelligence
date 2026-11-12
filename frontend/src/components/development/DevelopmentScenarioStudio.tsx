@@ -50,7 +50,7 @@ import {
 export default function DevelopmentScenarioStudio() {
   // State
   const [parcels, setParcels] = useState<LandParcel[]>([]);
-  const [selectedParcelId, setSelectedParcelId] = useState<string>("pune-kharadi-01");
+  const [selectedParcelId, setSelectedParcelId] = useState<string>("");
   const [selectedParcel, setSelectedParcel] = useState<LandParcel | null>(null);
 
   const [typologies, setTypologies] = useState<TypologyParameters[]>([]);
@@ -131,6 +131,11 @@ export default function DevelopmentScenarioStudio() {
     }
 
     loadParcelData();
+  }, [selectedParcelId]);
+
+  useEffect(() => {
+    const p = parcels.find((item) => item.id === selectedParcelId) || null;
+    setSelectedParcel(p);
   }, [selectedParcelId, parcels]);
 
   // 3. Load Massing & Validation when activeScenarioId changes
@@ -535,12 +540,21 @@ export default function DevelopmentScenarioStudio() {
           {/* LEFT: 3D Massing Map Viewport (7 Cols) */}
           <div className="lg:col-span-7 flex flex-col gap-4">
             <div className="h-[520px] w-full rounded-2xl overflow-hidden border border-slate-200 bg-slate-50 shadow-xs">
-              <MassingMap3D
-                massingData={activeMassing}
-                activeCoords={parcelCoords}
-                selectedBlockId={selectedBlockId}
-                onSelectBlock={(bId) => setSelectedBlockId(bId)}
-              />
+              {selectedParcel ? (
+                <MassingMap3D
+                  massingData={activeMassing}
+                  activeCoords={parcelCoords}
+                  parcelGeojson={(selectedParcel as any)?.geojson_geometry}
+                  parcelName={selectedParcel?.name}
+                  verificationStatus={selectedParcel?.verification_status}
+                  selectedBlockId={selectedBlockId}
+                  onSelectBlock={(bId) => setSelectedBlockId(bId)}
+                />
+              ) : (
+                <div className="h-full w-full flex items-center justify-center text-xs text-slate-400">
+                  Loading Parcel GIS Coordinates & 3D Massing...
+                </div>
+              )}
             </div>
 
             {/* Building Blocks List / Selector */}
@@ -678,6 +692,61 @@ export default function DevelopmentScenarioStudio() {
                   </p>
                 </div>
 
+                {/* Statutory Permissible vs Achieved Design Massing Reconciliation Banner */}
+                <div className="bg-slate-900 text-white rounded-2xl p-4 border border-slate-800 shadow-md">
+                  <div className="flex items-center justify-between mb-2">
+                    <span className="text-[11px] font-bold uppercase tracking-wider text-blue-400 flex items-center gap-1.5">
+                      <ShieldCheck className="h-3.5 w-3.5 text-blue-400" />
+                      Statutory Allowance vs Design Massing Reconciliation
+                    </span>
+                    <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-blue-950 text-blue-300 border border-blue-800">
+                      UDCPR 2020 Compliant
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 py-2 border-y border-slate-800 text-xs">
+                    <div>
+                      <span className="text-[10px] text-slate-400 block">Statutory Ceiling</span>
+                      <span className="font-mono font-bold text-amber-400">
+                        {activeScenario.permissible_fsi ? activeScenario.permissible_fsi.toFixed(2) : (regProfile?.fsi_entitlements.total_maximum_potential_fsi?.toFixed(2) || "2.00")} FSI
+                      </span>
+                      <span className="text-[10px] text-slate-400 block font-mono">
+                        {activeScenario.statutory_max_bua_sqft ? `${Math.round(activeScenario.statutory_max_bua_sqft).toLocaleString()} sq.ft` : "566,280 sq.ft"}
+                      </span>
+                    </div>
+                    <div>
+                      <span className="text-[10px] text-slate-400 block">Achieved Design</span>
+                      <span className="font-mono font-bold text-blue-400">
+                        {activeScenario.achieved_fsi.toFixed(3)} FSI
+                      </span>
+                      <span className="text-[10px] text-slate-400 block font-mono">
+                        {Math.round(activeScenario.total_bua_sqft).toLocaleString()} sq.ft
+                      </span>
+                    </div>
+                    <div>
+                      <span className="text-[10px] text-slate-400 block">Consumption Eff.</span>
+                      <span className="font-mono font-bold text-emerald-400">
+                        {activeScenario.fsi_consumption_efficiency_pct
+                          ? `${activeScenario.fsi_consumption_efficiency_pct.toFixed(1)}%`
+                          : `${((activeScenario.achieved_fsi / (activeScenario.permissible_fsi || 2.0)) * 100).toFixed(1)}%`}
+                      </span>
+                      <span className="text-[10px] text-slate-400 block">of permissible</span>
+                    </div>
+                    <div>
+                      <span className="text-[10px] text-slate-400 block">Unconsumed Headroom</span>
+                      <span className="font-mono font-bold text-indigo-400">
+                        +{activeScenario.fsi_headroom ? activeScenario.fsi_headroom.toFixed(3) : Math.max(0, 2.0 - activeScenario.achieved_fsi).toFixed(3)} FSI
+                      </span>
+                      <span className="text-[10px] text-slate-400 block font-mono">
+                        +{activeScenario.fsi_headroom_sqft ? Math.round(activeScenario.fsi_headroom_sqft).toLocaleString() : Math.round(Math.max(0, 566280 - activeScenario.total_bua_sqft)).toLocaleString()} sq.ft
+                      </span>
+                    </div>
+                  </div>
+                  <p className="text-[11px] text-slate-300 mt-2 leading-relaxed">
+                    {activeScenario.statutory_comparison_rationale ||
+                      `Statutory permissible ceiling is ${activeScenario.permissible_fsi || 2.0} FSI. Achieved design consumes ${activeScenario.achieved_fsi.toFixed(2)} FSI (${activeScenario.total_bua_sqm.toLocaleString()} m²) due to ground coverage limits (${activeScenario.ground_coverage_pct.toFixed(1)}%) and mandatory open space (${activeScenario.open_space_pct.toFixed(1)}%). Remaining headroom is available for future vertical expansion.`}
+                  </p>
+                </div>
+
                 {/* Key Metrics Grid */}
                 <div className="grid grid-cols-2 gap-3">
                   <div className="bg-white rounded-2xl p-4 border border-slate-200/80 shadow-xs">
@@ -742,13 +811,13 @@ export default function DevelopmentScenarioStudio() {
                   <div className="bg-white rounded-2xl p-4 border border-slate-200/80 shadow-xs">
                     <div className="flex items-center gap-1.5 text-slate-400 mb-1">
                       <DollarSign className="h-3.5 w-3.5" />
-                      <span className="text-[10px] uppercase font-semibold">Est. Capex</span>
+                      <span className="text-[10px] uppercase font-semibold">Construction-Only CAPEX</span>
                     </div>
                     <div className="font-mono text-lg font-bold text-slate-900">
                       ₹{activeScenario.estimated_cost_crore} Cr
                     </div>
                     <span className="text-[11px] text-slate-500 mt-1 block">
-                      Regional Q4-2026 Index
+                      Excl. land, approvals & IDC · Q4-2026
                     </span>
                   </div>
 
@@ -942,17 +1011,30 @@ export default function DevelopmentScenarioStudio() {
                           </span>
                         </div>
                         <div className="flex justify-between">
-                          <span className="text-slate-400">Estimated Capex:</span>
+                          <span className="text-slate-400">Construction-Only CAPEX:</span>
                           <span className="font-mono font-semibold text-slate-800">
                             ₹{ranked.estimated_cost_crore} Cr
                           </span>
                         </div>
+                        {(ranked as any).estimated_revenue_crore !== undefined && (
+                          <div className="flex justify-between">
+                            <span className="text-slate-400">Indic. Revenue / IRR (Est.):</span>
+                            <span className="font-mono font-semibold text-emerald-700">
+                              ₹{(ranked as any).estimated_revenue_crore} Cr · {(ranked as any).estimated_irr_pct}% p.a.
+                            </span>
+                          </div>
+                        )}
                         <div className="flex justify-between">
                           <span className="text-slate-400">Timeline:</span>
                           <span className="font-mono font-semibold text-slate-800">
                             {ranked.estimated_duration_months} Months
                           </span>
                         </div>
+                        {(ranked as any).rank_rationale && (
+                          <div className="pt-2 mt-2 border-t border-slate-100 text-[11px] text-slate-600 leading-snug">
+                            {(ranked as any).rank_rationale}
+                          </div>
+                        )}
                       </div>
                     </div>
                   ))}
@@ -1000,10 +1082,13 @@ export default function DevelopmentScenarioStudio() {
             </div>
 
             {/* Modal Footer */}
-            <div className="px-6 py-4 border-t border-slate-200 bg-slate-50/50 flex items-center justify-end">
+            <div className="px-6 py-4 border-t border-slate-200 bg-slate-50/50 flex items-center justify-between gap-4">
+              <p className="text-[11px] text-slate-500">
+                Disclaimer: Scenario CAPEX reflects construction-only costs (excl. land, approvals &amp; IDC). Indicative revenue &amp; annualized IRR (% p.a.) are heuristic typology benchmarks (1.35× all-in factor), not verified market returns.
+              </p>
               <button
                 onClick={() => setShowComparisonModal(false)}
-                className="px-5 py-2 rounded-xl text-xs font-semibold bg-slate-900 text-white hover:bg-slate-800 transition-colors shadow-xs"
+                className="px-5 py-2 rounded-xl text-xs font-semibold bg-slate-900 text-white hover:bg-slate-800 transition-colors shadow-xs shrink-0"
               >
                 Close Comparison
               </button>

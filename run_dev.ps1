@@ -1,4 +1,4 @@
-﻿# Set encoding
+# Set encoding
 $OutputEncoding = [System.Text.Encoding]::UTF8
 
 # Resolve working directories
@@ -40,4 +40,10 @@ $backendProc = Start-Process powershell -ArgumentList "-NoExit", "-Command", "cd
 # 2. Start Frontend Vite on Port 8080
 Write-Host "[2/2] Starting Frontend Vite dev server on http://localhost:8080..." -ForegroundColor Green
 Set-Location $frontendDir
-pnpm run dev --host 0.0.0.0 --port 8080
+if (Get-Command pnpm.cmd -ErrorAction SilentlyContinue) {
+    pnpm.cmd run dev --host 0.0.0.0 --port 8080
+} elseif (Get-Command pnpm -ErrorAction SilentlyContinue) {
+    pnpm run dev --host 0.0.0.0 --port 8080
+} else {
+    npm.cmd run dev -- --host 0.0.0.0 --port 8080
+}
