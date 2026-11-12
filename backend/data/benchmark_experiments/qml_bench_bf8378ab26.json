@@ -1,0 +1,69 @@
+{
+  "experiment_id": "qml_bench_bf8378ab26",
+  "benchmark_type": "qml_comparison",
+  "problem_type": "iris_binary",
+  "num_variables": 4,
+  "best_solver": "Logistic Regression",
+  "results": [
+    {
+      "model_name": "Logistic Regression",
+      "category": "Classical Baseline",
+      "test_accuracy": 1.0,
+      "test_f1_macro": 1.0,
+      "train_latency_ms": 7.57,
+      "inference_latency_ms": 0.4,
+      "circuit_evaluations": 0,
+      "qubit_count": 0
+    },
+    {
+      "model_name": "Classical SVM (RBF)",
+      "category": "Classical Baseline",
+      "test_accuracy": 1.0,
+      "test_f1_macro": 1.0,
+      "train_latency_ms": 3.56,
+      "inference_latency_ms": 0.47,
+      "circuit_evaluations": 0,
+      "qubit_count": 0
+    },
+    {
+      "model_name": "Random Forest",
+      "category": "Classical Baseline",
+      "test_accuracy": 1.0,
+      "test_f1_macro": 1.0,
+      "train_latency_ms": 69.9,
+      "inference_latency_ms": 4.25,
+      "circuit_evaluations": 0,
+      "qubit_count": 0
+    },
+    {
+      "model_name": "Variational Quantum Classifier (VQC)",
+      "category": "Quantum (Aer Simulation)",
+      "test_accuracy": 1.0,
+      "test_f1_macro": 1.0,
+      "train_latency_ms": 5255.51,
+      "inference_latency_ms": 61.73,
+      "circuit_evaluations": 1900,
+      "qubit_count": 4,
+      "ansatz_type": "RealAmplitudes (reps=1)",
+      "optimizer": "COBYLA"
+    },
+    {
+      "model_name": "Quantum Kernel SVM (QSVM)",
+      "category": "Quantum (Aer Simulation)",
+      "test_accuracy": 1.0,
+      "test_f1_macro": 1.0,
+      "train_latency_ms": 169.15,
+      "inference_latency_ms": 10.29,
+      "circuit_evaluations": 4650,
+      "qubit_count": 4,
+      "kernel_type": "ZZFeatureMap Fidelity"
+    }
+  ],
+  "parameters": {
+    "dataset_id": "iris_binary",
+    "test_size": 0.25,
+    "seed": 42
+  },
+  "saved_at": "2026-11-12T11:48:03Z",
+  "reproducibility_hash": "e277d84166c7901961013f0eb87a141c28453379d61fbd114ca76fb9dcb03547"
+}
