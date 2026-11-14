@@ -41,8 +41,11 @@ import {
   Download,
   ChevronDown,
   ChevronUp,
+  Maximize2,
+  Minimize2,
 } from "lucide-react";
 import { cn } from "../lib/utils";
+import { QuantumAutomationBar } from "../components/common/QuantumAutomationBar";
 import api from "../lib/api";
 import MassingMap3D from "../components/development/MassingMap3D";
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Cell, LineChart, Line } from "recharts";
@@ -69,6 +72,19 @@ interface WorkspaceParcel {
   price_per_acre_crore?: number;
   geometry_type?: string;
   geojson_geometry?: any;
+  market_benchmark_2026?: {
+    base_year: number;
+    base_rate_per_acre_crore: number;
+    base_rate_per_sqft_inr: number;
+    market_rate_2026_per_acre_crore: number;
+    market_rate_2026_per_sqft_inr: number;
+    plotted_benchmark_2026: string;
+    flat_rate_2026_per_sqft_inr?: string;
+    commercial_rent_2026_sqft_month: string;
+    capital_appreciation_pct: number;
+    cagr_pct: number;
+    key_growth_driver: string;
+  };
 }
 
 interface ScenarioParams {
@@ -184,6 +200,8 @@ interface QuantumResult {
   qaoa_solution: {
     selected_parcels: Array<{ id: string; name: string; cost_crore: number; roi_percent: number }>;
     total_cost_crore: number;
+    total_expected_return_crore?: number;
+    net_profit_crore?: number;
     roi_percent: number;
     is_budget_feasible: boolean;
     budget_utilized_percent: number;
@@ -220,11 +238,18 @@ interface QuantumResult {
     optimal_bitstring: string;
     selected_parcel_names: string[];
     total_cost_crore: number;
+    total_return_crore?: number;
+    expected_net_return_crore?: number;
     objective_value: number;
+    exact_classical_optimum?: number;
     energy: number;
+    exact_qubo_minimum_energy?: number;
+    qubo_energy_delta?: number;
+    penalty_contribution?: number;
     is_feasible: boolean;
     runtime_ms: number;
-    approximation_ratio: number;
+    approximation_ratio: number | null;
+    approximation_ratio_display?: string;
   }>;
   qubo_formulation: Record<string, any>;
   ising_formulation: Record<string, any>;
@@ -450,6 +475,7 @@ function LeftPanel({
   calcStatus: CalcStatus;
 }) {
   const [expandedSection, setExpandedSection] = useState<string>("parcel");
+  const [isMapExpanded, setIsMapExpanded] = useState(false);
 
   const toggleSection = (s: string) =>
     setExpandedSection((prev) => (prev === s ? "" : s));
@@ -553,13 +579,100 @@ function LeftPanel({
               </div>
             )}
 
+            {/* 2020 Baseline vs 2026 Ground Market Reality & Appreciation */}
+            {parcel.market_benchmark_2026 && (
+              <div className="mt-3 rounded-xl border border-blue-200/90 bg-gradient-to-br from-blue-50/70 via-indigo-50/40 to-white p-3 shadow-xs">
+                <div className="flex items-center justify-between pb-2 border-b border-blue-100">
+                  <div className="flex items-center gap-1.5">
+                    <TrendingUp className="h-3.5 w-3.5 text-blue-600" />
+                    <span className="text-[10px] font-bold text-slate-800 uppercase tracking-wider">
+                      2020 Base vs 2026 Ground Reality
+                    </span>
+                  </div>
+                  <span className="text-[9px] font-mono px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-bold border border-emerald-200">
+                    +{parcel.market_benchmark_2026.capital_appreciation_pct}% Gain
+                  </span>
+                </div>
+
+                <div className="mt-2.5 grid grid-cols-2 gap-2 text-[10px]">
+                  <div className="rounded-lg bg-white/95 p-2 border border-slate-200/80 shadow-2xs">
+                    <div className="text-[9px] text-slate-500 font-medium">2020 Base (Ready Reckoner)</div>
+                    <div className="font-mono font-bold text-slate-800 text-xs mt-0.5">
+                      ₹{parcel.market_benchmark_2026.base_rate_per_acre_crore} Cr / Acre
+                    </div>
+                    <div className="text-[9px] text-slate-400 font-mono">
+                      (₹{parcel.market_benchmark_2026.base_rate_per_sqft_inr.toLocaleString()} / sq.ft)
+                    </div>
+                  </div>
+
+                  <div className="rounded-lg bg-white/95 p-2 border border-blue-200 shadow-2xs">
+                    <div className="text-[9px] text-blue-700 font-semibold flex items-center justify-between">
+                      <span>2026 Ground Market</span>
+                      <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse" />
+                    </div>
+                    <div className="font-mono font-bold text-blue-700 text-xs mt-0.5">
+                      ₹{parcel.market_benchmark_2026.market_rate_2026_per_acre_crore} Cr / Acre
+                    </div>
+                    <div className="text-[9px] text-blue-500 font-mono">
+                      (₹{parcel.market_benchmark_2026.market_rate_2026_per_sqft_inr.toLocaleString()} / sq.ft)
+                    </div>
+                  </div>
+                </div>
+
+                <div className="mt-2 space-y-1.5 bg-white/85 rounded-lg p-2.5 border border-slate-200/60 text-[10px]">
+                  <div className="flex justify-between items-center">
+                    <span className="text-slate-500">Retail Plotted Rate:</span>
+                    <span className="font-semibold text-slate-800 text-right">{parcel.market_benchmark_2026.plotted_benchmark_2026}</span>
+                  </div>
+                  {parcel.market_benchmark_2026.flat_rate_2026_per_sqft_inr && (
+                    <div className="flex justify-between items-center">
+                      <span className="text-slate-500">Apartment / Built Rate:</span>
+                      <span className="font-mono font-medium text-slate-700">{parcel.market_benchmark_2026.flat_rate_2026_per_sqft_inr}</span>
+                    </div>
+                  )}
+                  <div className="flex justify-between items-center">
+                    <span className="text-slate-500">Commercial / Shed Rent:</span>
+                    <span className="font-mono font-medium text-slate-700">{parcel.market_benchmark_2026.commercial_rent_2026_sqft_month}</span>
+                  </div>
+                  <div className="flex justify-between items-center pt-1 border-t border-slate-100">
+                    <span className="text-slate-500 font-medium">5-Yr Annualized CAGR:</span>
+                    <span className="font-mono font-bold text-emerald-700">+{parcel.market_benchmark_2026.cagr_pct}% p.a.</span>
+                  </div>
+                </div>
+
+                <div className="mt-1.5 text-[9px] text-slate-500 leading-tight">
+                  <span className="font-semibold text-slate-700">Growth Catalyst: </span>
+                  {parcel.market_benchmark_2026.key_growth_driver}
+                </div>
+              </div>
+            )}
+
             {/* Embedded GIS Parcel Map */}
             <div className="mt-3">
-              <div className="text-[10px] font-semibold text-slate-500 uppercase tracking-wider mb-1.5">
-                GIS Parcel Boundary & Location
+              <div className="flex items-center justify-between text-[10px] font-semibold text-slate-500 uppercase tracking-wider mb-1.5">
+                <span>GIS Parcel Boundary & Location</span>
+                <button
+                  type="button"
+                  onClick={() => setIsMapExpanded(!isMapExpanded)}
+                  className="flex items-center gap-1 text-[10px] font-medium text-blue-600 hover:text-blue-700 transition-colors normal-case"
+                  title={isMapExpanded ? "Collapse map height" : "Expand map height"}
+                >
+                  {isMapExpanded ? (
+                    <>
+                      <Minimize2 className="h-3 w-3" />
+                      <span>Compact</span>
+                    </>
+                  ) : (
+                    <>
+                      <Maximize2 className="h-3 w-3" />
+                      <span>Expand</span>
+                    </>
+                  )}
+                </button>
               </div>
-              <div className="h-52 w-full rounded-xl overflow-hidden border border-slate-200">
+              <div className={cn("w-full rounded-xl overflow-hidden border border-slate-200 transition-all duration-200", isMapExpanded ? "h-80" : "h-64")}>
                 <MassingMap3D
+                  compact={true}
                   massingData={null}
                   activeCoords={[parcel.location_lat, parcel.location_lng]}
                   parcelGeojson={parcel.geojson_geometry}
@@ -1058,7 +1171,9 @@ function RightPanel({
                 </div>
                 {qaoaCompEntry && (
                   <span className="text-[9px] font-mono rounded bg-slate-800 border border-slate-700 px-1.5 py-0.5 text-amber-300">
-                    α = {qaoaCompEntry.approximation_ratio?.toFixed(3) ?? "—"} vs Exact
+                    {qaoaCompEntry.approximation_ratio !== null && qaoaCompEntry.approximation_ratio !== undefined
+                      ? `α_bus = ${qaoaCompEntry.approximation_ratio.toFixed(3)} vs Exact`
+                      : (qaoaCompEntry as any).approximation_ratio_display ?? "Approximation ratio: Not defined for this objective"}
                   </span>
                 )}
               </div>
@@ -1138,15 +1253,32 @@ function RightPanel({
                       <span className="font-bold text-blue-300">
                         {qaoaCompEntry?.solver_name ?? "QAOA (Qiskit Aer Simulator)"}
                       </span>
-                      <span className="rounded bg-blue-900 text-blue-300 px-1.5 py-0.5 text-[8px] font-semibold">QUANTUM SIM</span>
+                      <span className="rounded bg-blue-900 text-blue-300 px-1.5 py-0.5 text-[8px] font-semibold">QUANTUM SIM (CPU)</span>
                     </div>
-                    <div className="mt-1 flex flex-wrap gap-3 text-blue-400">
-                      <span>Energy: {quantumResult.qaoa_circuit_metrics.optimal_energy.toFixed(3)}</span>
-                      {qaoaCompEntry && <span>α={qaoaCompEntry.approximation_ratio?.toFixed(3) ?? "—"}</span>}
-                      <span>Runtime: {quantumResult.qaoa_circuit_metrics.qaoa_runtime_ms.toFixed(0)}ms</span>
-                      <span className={quantumResult.qaoa_solution.is_budget_feasible ? "text-emerald-400" : "text-red-400"}>
+                    {/* A. Business Objective Metrics */}
+                    <div className="mt-1 flex flex-wrap gap-3 text-blue-300 font-mono text-[9.5px]">
+                      <span>Cost: ₹{qaoaCompEntry?.total_cost_crore?.toFixed(2) ?? quantumResult.qaoa_solution.total_cost_crore.toFixed(2)} Cr</span>
+                      <span>Gross Return: ₹{qaoaCompEntry?.total_return_crore?.toFixed(2) ?? quantumResult.qaoa_solution.total_expected_return_crore?.toFixed(2) ?? "—"} Cr</span>
+                      <span>Net: ₹{qaoaCompEntry?.expected_net_return_crore?.toFixed(2) ?? quantumResult.qaoa_solution.net_profit_crore?.toFixed(2) ?? "—"} Cr</span>
+                      <span>
+                        α_bus = {qaoaCompEntry?.approximation_ratio !== null && qaoaCompEntry?.approximation_ratio !== undefined
+                          ? qaoaCompEntry.approximation_ratio.toFixed(3)
+                          : "Not defined"}
+                      </span>
+                      <span>{quantumResult.qaoa_circuit_metrics.qaoa_runtime_ms.toFixed(0)}ms</span>
+                      <span className={quantumResult.qaoa_solution.is_budget_feasible ? "text-emerald-400 font-bold" : "text-red-400 font-bold"}>
                         {quantumResult.qaoa_solution.is_budget_feasible ? "✓ Feasible" : "✗ Infeasible"}
                       </span>
+                    </div>
+                    {/* B. QUBO Mathematical Energy Metrics */}
+                    <div className="mt-1 pt-1 border-t border-blue-900/60 flex flex-wrap gap-3 text-[9px] text-blue-400/80">
+                      <span>QUBO Energy: {quantumResult.qaoa_circuit_metrics.optimal_energy.toFixed(3)} Ha</span>
+                      {(qaoaCompEntry as any)?.qubo_energy_delta !== undefined && (
+                        <span>ΔE: {(qaoaCompEntry as any).qubo_energy_delta?.toFixed(3)} Ha</span>
+                      )}
+                      {(qaoaCompEntry as any)?.penalty_contribution !== undefined && (
+                        <span>Penalty: {(qaoaCompEntry as any).penalty_contribution?.toFixed(3)} Ha</span>
+                      )}
                     </div>
                   </div>
 
@@ -1158,6 +1290,7 @@ function RightPanel({
                       (c as any).roi_percent ??
                       (c.total_cost_crore > 0 ? ((grossRet - c.total_cost_crore) / c.total_cost_crore) * 100 : 0)
                     ).toFixed(2);
+                    const netRet = (c as any).expected_net_return_crore ?? (grossRet - c.total_cost_crore);
                     return (
                       <div
                         key={c.solver_name}
@@ -1179,18 +1312,34 @@ function RightPanel({
                             {isExact ? "GLOBAL OPTIMUM" : "HEURISTIC"}
                           </span>
                         </div>
-                        <div className="mt-1 flex flex-wrap gap-3 text-slate-400">
+                        {/* A. Business Objective Metrics */}
+                        <div className="mt-1 flex flex-wrap gap-3 text-slate-300 font-mono text-[9.5px]">
                           <span>Cost: ₹{c.total_cost_crore?.toFixed(2) ?? "—"} Cr</span>
-                          <span>Return: ₹{grossRet?.toFixed(2) ?? "—"} Cr</span>
+                          <span>Gross Return: ₹{grossRet?.toFixed(2) ?? "—"} Cr</span>
+                          <span>Net: ₹{netRet?.toFixed(2) ?? "—"} Cr</span>
                           <span>Hold ROI: +{simpleRoi}%</span>
-                          <span>α={c.approximation_ratio?.toFixed(3) ?? "—"}</span>
+                          <span>
+                            α_bus = {c.approximation_ratio !== null && c.approximation_ratio !== undefined
+                              ? c.approximation_ratio.toFixed(3)
+                              : "Not defined"}
+                          </span>
                           <span>{c.runtime_ms?.toFixed(0) ?? "—"}ms</span>
-                          <span className={c.is_feasible ? "text-emerald-400" : "text-red-400"}>
+                          <span className={c.is_feasible ? "text-emerald-400 font-bold" : "text-red-400 font-bold"}>
                             {c.is_feasible ? "✓ Feasible" : "✗ Infeasible"}
                           </span>
                         </div>
+                        {/* B. QUBO Mathematical Energy Metrics */}
+                        <div className="mt-1 pt-1 border-t border-slate-700/60 flex flex-wrap gap-3 text-[9px] text-slate-400">
+                          <span>QUBO Energy: {c.energy?.toFixed(3) ?? "—"} Ha</span>
+                          {(c as any).qubo_energy_delta !== undefined && (
+                            <span>ΔE: {(c as any).qubo_energy_delta?.toFixed(3)} Ha</span>
+                          )}
+                          {(c as any).penalty_contribution !== undefined && (
+                            <span>Penalty: {(c as any).penalty_contribution?.toFixed(3)} Ha</span>
+                          )}
+                        </div>
                         <div className="mt-1 text-[9px] text-slate-400">
-                          Selected: {c.selected_parcel_names.join(", ")}
+                          Selected: {c.selected_parcel_names.length > 0 ? c.selected_parcel_names.join(", ") : "0 parcels (None)"}
                         </div>
                       </div>
                     );
@@ -1198,7 +1347,7 @@ function RightPanel({
                 </div>
 
                 <div className="mt-2 text-[9px] text-slate-400 text-center">
-                  α = objective ratio vs Exact Classical Optimum (α=1.000). QAOA executes on Qiskit Aer CPU simulation.
+                  α_bus = Business Return Ratio relative to Exact Classical Optimum (α=1.000). Qiskit Aer statevector execution is classical CPU simulation.
                 </div>
               </div>
             )}
@@ -1441,6 +1590,15 @@ export default function QuantumAssetDecisionCenter() {
 
   return (
     <div className="flex h-screen flex-col bg-slate-50">
+      <QuantumAutomationBar
+        currentModule="decision_center"
+        onPipelineCompleted={(res) => {
+          if (res.optimization) {
+            setQuantumResult(res.optimization);
+            setQuantumStatus("completed");
+          }
+        }}
+      />
       {/* ── TOP BAR ── */}
       <div className="flex h-14 shrink-0 items-center justify-between border-b border-slate-200 bg-white px-6 shadow-xs">
         <div className="flex items-center gap-3">

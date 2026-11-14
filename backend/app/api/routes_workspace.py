@@ -90,6 +90,7 @@ async def workspace_list_parcels() -> List[Dict[str, Any]]:
             "projected_return_pct": p.projected_return_pct,
             "verification_status": getattr(p, "verification_status", "ESTIMATED"),
             "surrounding_notes": getattr(p, "surrounding_notes", ""),
+            "market_benchmark_2026": getattr(p, "market_benchmark_2026", None),
         }
         for p in parcels
     ]
@@ -212,6 +213,7 @@ async def initialize_workspace(req: WorkspaceRequest) -> Dict[str, Any]:
             "price_per_acre_crore": round(parcel.price_crore / parcel.area_acres, 3) if parcel.area_acres > 0 else None,
             "geometry_type": getattr(parcel, "geometry_type", "POINT_CENTROID"),
             "geojson_geometry": getattr(parcel, "geojson_geometry", None),
+            "market_benchmark_2026": getattr(parcel, "market_benchmark_2026", None),
         },
 
         # Development feasibility

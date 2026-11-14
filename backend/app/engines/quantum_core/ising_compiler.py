@@ -99,7 +99,9 @@ class IsingHamiltonianCompiler:
             e_qubo = qubo.evaluate_energy(x)
             e_ising = ising.evaluate_energy(z)
 
-            if abs(e_qubo - e_ising) > tolerance:
+            # Use relative + absolute numerical tolerance to account for floating point
+            # representation errors on large energy values (order of 10^5 to 10^6).
+            if not np.isclose(e_qubo, e_ising, rtol=1e-7, atol=1e-6):
                 return False
 
         return True

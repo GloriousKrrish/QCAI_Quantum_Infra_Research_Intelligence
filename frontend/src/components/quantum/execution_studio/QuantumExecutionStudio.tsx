@@ -18,6 +18,7 @@ import {
   FileText,
 } from "lucide-react";
 import { cn } from "../../../lib/utils";
+import { QuantumAutomationBar } from "../../common/QuantumAutomationBar";
 import {
   runQuantumStudioExecution,
   fetchIndustryPresets,
@@ -171,6 +172,7 @@ export default function QuantumExecutionStudio({ bridgedParams, onClearBridge }:
 
   return (
     <div className="flex flex-col gap-6">
+      <QuantumAutomationBar currentModule="quantum_lab" />
       {/* Flagship Header Banner */}
       <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-slate-800 bg-gradient-to-r from-slate-900 via-blue-950/40 to-slate-900 p-6 shadow-xl backdrop-blur-md">
         <div>

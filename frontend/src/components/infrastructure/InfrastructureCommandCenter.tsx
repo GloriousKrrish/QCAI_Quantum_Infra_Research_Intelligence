@@ -38,6 +38,7 @@ import {
 } from "lucide-react";
 import { cn } from "../../lib/utils";
 import InfrastructureMap from "./InfrastructureMap";
+import { QuantumAutomationBar } from "../common/QuantumAutomationBar";
 import {
   fetchInfrastructureHealth,
   fetchInfrastructureAssets,
@@ -371,7 +372,17 @@ export default function InfrastructureCommandCenter() {
   }, [assets, assetFilterCategory, assetSearchQuery]);
 
   return (
-    <div className="flex-1 space-y-6 p-6 lg:p-8">
+    <div className="flex flex-col min-h-screen">
+      <QuantumAutomationBar
+        currentModule="infrastructure"
+        onPipelineCompleted={(res) => {
+          if (res.infrastructure) {
+            setEvaluation(res.infrastructure);
+            setVisibleLayers((prev) => ({ ...prev, transportation: true, industrial: true, utilities: true }));
+          }
+        }}
+      />
+      <div className="flex-1 space-y-6 p-6 lg:p-8">
       {/* ─────────────────────────────────────────────────────────────────── */}
       {/* 1. TOP EXECUTIVE HEADER & PMRDA METRICS RIBBON */}
       {/* ─────────────────────────────────────────────────────────────────── */}
@@ -535,6 +546,100 @@ export default function InfrastructureCommandCenter() {
           <div className="mt-3 flex items-center gap-2 rounded-xl border border-rose-200 bg-rose-50 p-2.5 text-xs text-rose-700">
             <AlertTriangle className="h-4 w-4 shrink-0 text-rose-600" />
             <span>{evalError}</span>
+          </div>
+        )}
+
+        {/* Multi-Modal Evaluation Summary Banner (Prominent executive synthesis) */}
+        {evaluation && (
+          <div className="mt-4 rounded-2xl border border-blue-200 bg-gradient-to-r from-blue-50/95 via-indigo-50/95 to-purple-50/95 p-4 shadow-sm animate-fadeIn">
+            <div className="flex flex-wrap items-center justify-between gap-4">
+              <div className="flex items-center gap-3">
+                <div className="h-10 w-10 rounded-xl bg-blue-600 flex items-center justify-center text-white shadow-md">
+                  <Activity className="h-5 w-5" />
+                </div>
+                <div>
+                  <div className="flex items-center gap-2">
+                    <span className="font-bold text-slate-900 text-sm">
+                      {evaluation.site_name} Multi-Modal Synthesis
+                    </span>
+                    <span className="rounded-full bg-blue-600 text-white font-mono text-[10px] font-bold px-2.5 py-0.5">
+                      {evaluation.suitability.suitability_tier.replace(/_/g, " ")}
+                    </span>
+                  </div>
+                  <p className="text-xs text-slate-600 mt-0.5">
+                    Lat: {evaluation.lat.toFixed(4)}°N, Lng: {evaluation.lng.toFixed(4)}°E • Target: {evaluation.target_use_case.replace(/_/g, " ")}
+                  </p>
+                </div>
+              </div>
+
+              {/* Fast Metrics Badges */}
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="rounded-xl border border-slate-200 bg-white px-3 py-1.5 shadow-2xs">
+                  <div className="text-[10px] uppercase font-bold text-slate-400">Suitability Index</div>
+                  <div className="font-mono text-sm font-extrabold text-blue-700">
+                    {evaluation.suitability.composite_suitability_score.toFixed(1)} / 100
+                  </div>
+                </div>
+
+                <div className="rounded-xl border border-slate-200 bg-white px-3 py-1.5 shadow-2xs" title="Statutory DP flood line intersection. Approximate open-data geometry, requires ground cadastral survey.">
+                  <div className="text-[10px] uppercase font-bold text-slate-400">Flood Overlay Status</div>
+                  <div className={`font-mono text-xs font-bold ${
+                    evaluation.environmental.in_red_flood_zone || evaluation.environmental.in_blue_flood_zone
+                      ? "text-rose-600"
+                      : "text-emerald-700"
+                  }`}>
+                    {evaluation.environmental.in_red_flood_zone
+                      ? "Prohibitive (PMC Red Line DP)"
+                      : evaluation.environmental.in_blue_flood_zone
+                      ? "Restricted (PMC Blue Line DP)"
+                      : "Outside Mapped Flood Line (Non-Statutory Overlay)"}
+                  </div>
+                </div>
+
+                <div className="rounded-xl border border-slate-200 bg-white px-3 py-1.5 shadow-2xs" title="Great-circle distance (Haversine formula) to state/national highway node. Not road-network driving distance.">
+                  <div className="text-[10px] uppercase font-bold text-slate-400">Highway Proximity (Great-Circle)</div>
+                  <div className="font-mono text-xs font-bold text-slate-800">
+                    ~{evaluation.transportation.nearest_highway_distance_km.toFixed(1)} km
+                  </div>
+                </div>
+
+                <div className="rounded-xl border border-slate-200 bg-white px-3 py-1.5 shadow-2xs" title="Great-circle distance (Haversine formula) to recorded MSEDCL substation node. Not road-network or electrical grid routing.">
+                  <div className="text-[10px] uppercase font-bold text-slate-400">Power Substation (Great-Circle)</div>
+                  <div className="font-mono text-xs font-bold text-slate-800">
+                    ~{(evaluation.utilities.nearest_substation_distance_m / 1000.0).toFixed(1)} km
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* Quick-Jump Tabs Navigation */}
+            <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-blue-200/60 pt-3">
+              <span className="text-[11px] font-semibold text-slate-500">Quick Analysis Views:</span>
+              <button
+                onClick={() => setActiveTab("connectivity")}
+                className="rounded-lg bg-white border border-slate-300 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-blue-50 hover:text-blue-700 transition-colors cursor-pointer"
+              >
+                Road Connectivity ({evaluation.transportation.road_density_km_per_sqkm.toFixed(1)} km/km²)
+              </button>
+              <button
+                onClick={() => setActiveTab("logistics")}
+                className="rounded-lg bg-white border border-slate-300 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-blue-50 hover:text-blue-700 transition-colors cursor-pointer"
+              >
+                Industrial & Logistics ({evaluation.logistics.logistics_connectivity_score.toFixed(0)}/100)
+              </button>
+              <button
+                onClick={() => setActiveTab("utilities")}
+                className="rounded-lg bg-white border border-slate-300 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-blue-50 hover:text-blue-700 transition-colors cursor-pointer"
+              >
+                Utilities & Substation
+              </button>
+              <button
+                onClick={() => setActiveTab("optimization")}
+                className="rounded-lg bg-purple-600 text-white px-2.5 py-1 text-xs font-bold hover:bg-purple-700 transition-colors cursor-pointer shadow-xs"
+              >
+                ⚡ Run QAOA / HiGHS Facility Placement
+              </button>
+            </div>
           </div>
         )}
       </div>
@@ -1707,6 +1812,7 @@ export default function InfrastructureCommandCenter() {
           </div>
         </div>
       )}
+    </div>
     </div>
   );
 }

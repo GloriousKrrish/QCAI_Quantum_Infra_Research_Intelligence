@@ -112,7 +112,7 @@ class ProvenanceManager:
         notes = (
             f"Computed road network topology route to {target_name}."
             if is_network_routing
-            else f"Straight-line Euclidean geodesic distance to {target_name}. Not turn-by-turn routing."
+            else f"Great-circle distance (Haversine) to {target_name}. Not turn-by-turn road routing."
         )
 
         feature.attribute_provenance[f"distance_to_{target_name}"] = ProvenanceManager.create_attribute_provenance(

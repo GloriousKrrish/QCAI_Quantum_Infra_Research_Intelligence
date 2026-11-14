@@ -57,8 +57,18 @@ class QUBOCompiler:
 
             elif c.constraint_type == ConstraintType.LESS_THAN_OR_EQUAL:
                 # sum a_i x_i <= b
-                # Slack S = b - sum a_i x_i in [0, max_slack]
                 min_lhs = sum(min(0.0, coeff) for coeff in c.coefficients.values())
+                max_lhs = sum(max(0.0, coeff) for coeff in c.coefficients.values())
+
+                # Mathematical Presolve: If available budget >= sum of all positive asset costs,
+                # the constraint can never be violated by any binary selection. It is redundant.
+                # Omitting redundant constraints preserves exact feasibility while avoiding
+                # adding useless slack qubits and artificial energy distortions.
+                if c.rhs >= max_lhs and min_lhs >= 0:
+                    slack_variable_map[c.name] = []
+                    continue
+
+                # Slack S = b - sum a_i x_i in [0, max_slack]
                 max_slack = int(math.ceil(max(1.0, c.rhs - min_lhs)))
                 frac_weights = cls._detect_fractional_slack_weights(list(c.coefficients.values()) + [c.rhs])
 

@@ -28,6 +28,7 @@ import {
   Activity,
 } from "lucide-react";
 import { cn } from "../../lib/utils";
+import { QuantumAutomationBar } from "../common/QuantumAutomationBar";
 import {
   fetchParcels,
   fetchIntelligenceHealth,
@@ -307,6 +308,17 @@ export default function RealEstateIntelligenceCommandCenter() {
 
   return (
     <div className="flex flex-col min-h-screen bg-slate-50 text-slate-800">
+      <QuantumAutomationBar
+        currentModule="intelligence"
+        onPipelineCompleted={(res) => {
+          if (res.intelligence) {
+            setReport(res.intelligence);
+            setSuitability(res.intelligence.suitability);
+            setRisk(res.intelligence.risk);
+            setFinancial(res.intelligence.financial);
+          }
+        }}
+      />
       {/* ── Top Command Bar ── */}
       <header className="sticky top-0 z-30 flex items-center justify-between border-b border-slate-200 bg-white/95 px-6 py-3.5 backdrop-blur-md">
         <div className="flex items-center gap-3">
@@ -526,6 +538,78 @@ export default function RealEstateIntelligenceCommandCenter() {
                   <div className="flex items-center gap-2 pt-1 text-[11px] text-blue-700">
                     <ShieldCheck className="h-3.5 w-3.5" />
                     <span>Data Lineage: {currentParcel.data_provenance}</span>
+                  </div>
+                </div>
+
+                {/* Live Geospatial Frame & Quick Analysis Jumps */}
+                <div className="rounded-xl border border-slate-200 bg-white p-4 space-y-3 shadow-2xs">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
+                      <MapPin className="h-4 w-4 text-blue-600" />
+                      Live Cadastral Location Preview ({currentParcel.name})
+                    </span>
+                    <a
+                      href={`https://www.openstreetmap.org/?mlat=${currentParcel.latitude}&mlon=${currentParcel.longitude}#map=14/${currentParcel.latitude}/${currentParcel.longitude}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="text-[11px] font-semibold text-blue-600 hover:text-blue-800 flex items-center gap-1"
+                    >
+                      <span>OpenStreetMap Full View</span>
+                      <ExternalLink className="h-3 w-3" />
+                    </a>
+                  </div>
+
+                  <div className="h-48 w-full rounded-lg overflow-hidden border border-slate-200 bg-slate-100">
+                    <iframe
+                      title="Geospatial Parcel Location"
+                      width="100%"
+                      height="100%"
+                      loading="lazy"
+                      src={`https://www.openstreetmap.org/export/embed.html?bbox=${currentParcel.longitude - 0.03}%2C${currentParcel.latitude - 0.02}%2C${currentParcel.longitude + 0.03}%2C${currentParcel.latitude + 0.02}&layer=mapnik&marker=${currentParcel.latitude}%2C${currentParcel.longitude}`}
+                      style={{ border: 0 }}
+                    />
+                  </div>
+
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1">
+                    <button
+                      onClick={() => setActiveTab("suitability_risk")}
+                      className="rounded-lg bg-blue-50 hover:bg-blue-100 p-2 text-left border border-blue-200/60 transition-all cursor-pointer"
+                    >
+                      <div className="text-[10px] uppercase font-bold text-blue-600">3. Spatial Risk</div>
+                      <div className="font-bold text-xs text-slate-900 mt-0.5">
+                        Grade {suitability?.grade || "A"} • {risk ? `${risk.composite_risk_score}/100` : "Low"}
+                      </div>
+                    </button>
+
+                    <button
+                      onClick={() => setActiveTab("financial")}
+                      className="rounded-lg bg-emerald-50 hover:bg-emerald-100 p-2 text-left border border-emerald-200/60 transition-all cursor-pointer"
+                    >
+                      <div className="text-[10px] uppercase font-bold text-emerald-600">4. Financials</div>
+                      <div className="font-bold text-xs text-slate-900 mt-0.5">
+                        {financial?.baseline_roi_pct ? `ROI: +${financial.baseline_roi_pct.toFixed(1)}%` : "5 Scenarios"}
+                      </div>
+                    </button>
+
+                    <button
+                      onClick={() => setActiveTab("qml")}
+                      className="rounded-lg bg-indigo-50 hover:bg-indigo-100 p-2 text-left border border-indigo-200/60 transition-all cursor-pointer"
+                    >
+                      <div className="text-[10px] uppercase font-bold text-indigo-600">5. Quantum ML</div>
+                      <div className="font-bold text-xs text-slate-900 mt-0.5">
+                        {report?.qml_assessment?.predicted_label || "VQC Superposition"}
+                      </div>
+                    </button>
+
+                    <button
+                      onClick={() => setActiveTab("optimization")}
+                      className="rounded-lg bg-purple-50 hover:bg-purple-100 p-2 text-left border border-purple-200/60 transition-all cursor-pointer"
+                    >
+                      <div className="text-[10px] uppercase font-bold text-purple-600">6. QAOA & HiGHS</div>
+                      <div className="font-bold text-xs text-slate-900 mt-0.5">
+                        Combinatorial Optimum
+                      </div>
+                    </button>
                   </div>
                 </div>
               </div>

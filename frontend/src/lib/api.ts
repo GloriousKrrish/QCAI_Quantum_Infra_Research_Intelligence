@@ -7,7 +7,7 @@ import axios from "axios";
  */
 const api = axios.create({
   baseURL: import.meta.env.VITE_API_BASE_URL || "/api",
-  timeout: 35000, // 35 seconds to allow full Aer QAOA simulation + Scipy COBYLA
+  timeout: 60000, // 60 seconds to allow full Aer QAOA simulation + Scipy COBYLA on 19+ qubits
   headers: {
     "Content-Type": "application/json",
   },

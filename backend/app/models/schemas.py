@@ -133,6 +133,10 @@ class LandParcel(BaseModel):
         default=None,
         description="Complete data lineage and verification audit record",
     )
+    market_benchmark_2026: Optional[Dict[str, Any]] = Field(
+        default=None,
+        description="Verified 2026 live ground market rates, plotted benchmark, and historical capital appreciation",
+    )
 
     @field_validator("location_lat")
     @classmethod

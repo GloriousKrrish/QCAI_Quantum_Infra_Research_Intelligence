@@ -20,9 +20,11 @@ wheels/
 .installed.cfg
 *.egg
 .pytest_cache/
+*.log
 
 # Environments
 .env
+.env.local
 .venv
 env/
 venv/
@@ -31,15 +33,28 @@ ENV/
 # Node / Frontend
 node_modules/
 frontend/dist/
+frontend/.vite/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
 
-# OS
+# OS / IDE
 .DS_Store
 Thumbs.db
+.idea/
+.vscode/
+*.swp
+*.swo
 
 # Database temporary files
 *.db-wal
 *.db-shm
 *.db-journal
-*.log
 
+# Ephemeral Studio experiment run dumps (keep .gitkeep)
+backend/app/data/studio_experiments/*.json
+!backend/app/data/studio_experiments/.gitkeep
 
+# Scratch / temporary scripts
+scratch/

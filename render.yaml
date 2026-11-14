@@ -1,0 +1,12 @@
+services:
+  - type: web
+    name: qcai-quantum-platform
+    env: docker
+    dockerfilePath: Dockerfile
+    plan: standard
+    healthCheckPath: /api/health
+    envVars:
+      - key: PORT
+        value: 8000
+      - key: HOST
+        value: 0.0.0.0
